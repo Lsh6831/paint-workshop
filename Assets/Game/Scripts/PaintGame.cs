@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.EventSystems;
+using UnityEngine.Serialization;
 using UnityEngine.UI;
 using Random = UnityEngine.Random;
 
@@ -54,8 +55,6 @@ namespace PaintWorkshop
         public float rollerMultiplier = 4f;
         public float starTimeBase = 35f;
         public float starTimePerPicture = 8f;
-        public int exhibitionPictures = 5;
-
         [Header("UI")]
         public Text moneyText;
         public Text titleText;
@@ -70,17 +69,19 @@ namespace PaintWorkshop
         public ToolCardView[] cards;
         public SkillButtonView bombButton;
         public SkillButtonView rollerButton;
-        public Button speedButton, soundButton, brushButton, exhibitionButton;
-        public Text speedLabel, soundLabel, brushLabel, exhibitionLabel;
-        public Transform galleryRoot;
+        public Button speedButton, soundButton, brushButton;
+        public Text speedLabel, soundLabel, brushLabel;
+        [FormerlySerializedAs("exhibitionButton")] public Button rankUpButton;
+        [FormerlySerializedAs("exhibitionLabel")] public Text rankUpLabel;
+        public Transform galleryRoot; // Legacy gallery reference for the scene upgrader.
         public Image bossFill;
         public Text toastText, offlineText, bulkLabel;
         public GameObject offlinePanel;
         public Button offlineClaim, bulkButton;
         int bulkMode;
 
-        double money, earned, runEarned, bonus;
-        int fame, pic, best, runDone, brush, combo, stars;
+        double money, earned, bonus;
+        int pic, best, brush, combo, stars;
         int[] own, lvl;
         float elapsed, finishTimer, clock, lastDone = -9f, stopTimer, lastStop, shake, lastTick, speed = 1f, uiTimer;
         bool sound = true;
@@ -100,13 +101,11 @@ namespace PaintWorkshop
         float Left => board.position.x - cols * cellSize / 2f;
         float Right => board.position.x + cols * cellSize / 2f;
         float Top => board.position.y + rows * cellSize / 2f;
-        double FameMul => 1 + 0.1 * fame;
-        double Power(int i) => PaintBalance.Power(tools[i].basePower, powerGrowth, lvl[i]) * FameMul;
-        double BrushPow => 2 * Math.Pow(1.5, brush) * FameMul;
+        double Power(int i) => PaintBalance.Power(tools[i].basePower, powerGrowth, lvl[i]) * SoulMultiplier * balance.DropUpgrade(soulLevels[1]);
+        double BrushPow => 2 * Math.Pow(1.5, brush) * SoulMultiplier;
 
         float StarTarget(int p) => starTimeBase + starTimePerPicture * p;
-        double ExhibitionGain => Math.Max(1, Math.Floor(Math.Sqrt(runEarned / 1500)));
-        PictureData Current => pictures[pic % pictures.Length];
+        PictureData Current => pictures[pic];
 
         double SumPow()
         {
@@ -117,6 +116,8 @@ namespace PaintWorkshop
 
         void Awake()
         {
+            runStars = new int[pictures.Length];
+            bestStars = new int[pictures.Length];
             own = new int[tools.Length];
             lvl = new int[tools.Length];
             own[0] = 1;
@@ -151,7 +152,7 @@ namespace PaintWorkshop
             speedButton.onClick.AddListener(() => { speed = speed > 1 ? 1 : 3; speedLabel.text = "속도 ×" + speed; });
             soundButton.onClick.AddListener(() => { sound = !sound; soundLabel.text = sound ? "소리 켬" : "소리 끔"; });
             brushButton.onClick.AddListener(UpgradeBrush);
-            exhibitionButton.onClick.AddListener(OpenExhibition);
+            WireProgression();
             if (offlineClaim) offlineClaim.onClick.AddListener(ClaimOffline);
             if (bulkButton) bulkButton.onClick.AddListener(() => { bulkMode = (bulkMode + 1) % 3; RefreshUI(); });
         }
@@ -209,27 +210,22 @@ namespace PaintWorkshop
 
         public void DebugJump(int picture)
         {
-            pic = Math.Max(0, picture - 1);
+            pic = Mathf.Clamp(picture, 1, pictures.Length) - 1;
             best = Math.Max(best, pic);
             cd[0] = cd[1] = 0;
             LoadPicture();
             RefreshUI();
         }
 
+        public void DebugClear()
+        {
+            for (int i = 0; i < tiles.Length; i++) if (!tiles[i].done) Complete(i);
+        }
+
         public void DebugMoney(double amount)
         {
             if (!double.IsNaN(amount) && !double.IsInfinity(amount)) money = Math.Max(0, money + amount);
             RefreshUI();
-        }
-
-        void OpenExhibition()
-        {
-            if (runDone < exhibitionPictures) return;
-            fame += (int)ExhibitionGain;
-            money = 0; runEarned = 0; brush = 0; pic = 0; best = 0; runDone = 0;
-            for (int i = 0; i < tools.Length; i++) { own[i] = i == 0 ? 1 : 0; lvl[i] = 0; }
-            cd[0] = cd[1] = 0;
-            SyncDrops(); LoadPicture(); SaveProgress(); Play(splashClip, 1f, .8f); RefreshUI();
         }
 
         // ---------- 그림 ----------
@@ -239,8 +235,11 @@ namespace PaintWorkshop
             double hp = balance.HpFor(pic);
             var layout = balance.Layout(pic, tiles.Length);
             for (int i = 0; i < tiles.Length; i++)
+            {
                 tiles[i].Setup(p.ColorAt(i % cols, i / cols),
                     hp * (layout[i] == TileKind.Hard ? balance.hardMultiplier : 1), layout[i]);
+                tiles[i].Render(cellSize, clock);
+            }
             bucketActive = rollerActive = false;
             if (bucketFx) bucketFx.gameObject.SetActive(false);
             if (rollerFx) rollerFx.gameObject.SetActive(false);
@@ -248,6 +247,7 @@ namespace PaintWorkshop
             elapsed = 0; finishTimer = 0;
             if (finishPanel) finishPanel.SetActive(false);
             foreach (var d in drops) ResetDrop(d);
+            UpdateHud();
         }
 
         Vector2 CellCenter(int i) => new Vector2(Left + (i % cols + .5f) * cellSize, Top - (i / cols + .5f) * cellSize);
@@ -288,7 +288,7 @@ namespace PaintWorkshop
             t.done = true; t.hp = 0; t.pop = 1; t.flash = 1;
             combo = clock - lastDone < 1.2f ? combo + 1 : 1;
             lastDone = clock;
-            double pay = t.max * balance.RewardScale(pic) * FameMul * (combo >= 10 ? 1.2 : 1);
+            double pay = t.max * balance.RewardScale(pic) * PaintMultiplier * (combo >= 10 ? 1.2 : 1);
             if (t.kind == TileKind.Gold)
             {
                 pay *= balance.goldPayout;
@@ -296,7 +296,7 @@ namespace PaintWorkshop
                 Toast("황금 칸 +" + Fmt(pay));
                 for (int k = 0; k < 20; k++) Spark(CellCenter(i), new Color(1f, .76f, .18f), 7f, .11f);
             }
-            money += pay; earned += pay; runEarned += pay;
+            CreditPaint(pay);
             var c = CellCenter(i);
             for (int k = 0; k < 9; k++) Spark(c, t.color, 5f, .09f);
             Ring(c, Color.Lerp(t.color, Color.white, .4f), false);
@@ -312,33 +312,20 @@ namespace PaintWorkshop
             stars = elapsed <= target ? 3 : elapsed <= target * 2 ? 2 : 1;
             double total = 0;
             foreach (var t in tiles) total += t.max;
-            bonus = total * balance.RewardScale(pic) * (1 + stars * .5) * FameMul;
+            bonus = total * balance.RewardScale(pic) * (1 + stars * .5) * PaintMultiplier;
             if (balance.IsBoss(pic)) bonus *= balance.bossBonus;
-            money += bonus; earned += bonus; runEarned += bonus;
-            finishTimer = 2.2f; runDone++;
+            CreditPaint(bonus);
+            finishTimer = Mathf.Max(.01f, balance.repaintDelay);
             shake = .15f;
-            gallery.Add(new GalleryEntry { picture = pic, stars = stars });
-            AddThumb(Current, stars);
+            runStars[pic] = Math.Max(runStars[pic], stars);
+            bestStars[pic] = Math.Max(bestStars[pic], stars);
             SaveProgress();
             for (int k = 0; k < 40; k++)
                 Spark(new Vector2(Random.Range(Left, Right), Random.Range(Top - rows * cellSize, Top)), k % 2 == 0 ? new Color(1f, .88f, .54f) : Color.white, 3f, .07f);
             if (finishPanel) finishPanel.SetActive(true);
             if (finishBonus) finishBonus.text = "완성 보너스 +" + Fmt(bonus);
+            RefreshProgression();
             Play(chimeClip, 1f, 1f);
-        }
-
-        void AddThumb(PictureData p, int starCount)
-        {
-            if (!galleryRoot) return;
-            var tex = new Texture2D(cols, rows) { filterMode = FilterMode.Point, wrapMode = TextureWrapMode.Clamp };
-            for (int r = 0; r < rows; r++)
-                for (int c = 0; c < cols; c++) tex.SetPixel(c, rows - 1 - r, p.ColorAt(c, r));
-            tex.Apply();
-            var go = new GameObject("Thumb " + p.title + " ★" + starCount, typeof(RectTransform), typeof(RawImage), typeof(LayoutElement));
-            go.transform.SetParent(galleryRoot, false);
-            go.GetComponent<RawImage>().texture = tex;
-            var le = go.GetComponent<LayoutElement>();
-            le.preferredWidth = 60; le.preferredHeight = 70;
         }
 
         // ---------- 물방울 ----------
@@ -701,7 +688,7 @@ namespace PaintWorkshop
             if (Time.unscaledTime >= autosaveAt) SaveProgress();
             if (toastText && Time.unscaledTime >= toastUntil && toastText.gameObject.activeSelf)
                 toastText.gameObject.SetActive(false);
-            if (offlinePanel && offlinePanel.activeSelf) return;
+            if ((offlinePanel && offlinePanel.activeSelf) || (confirmPanel && confirmPanel.activeSelf)) return;
             float dt = Mathf.Min(.05f, Time.deltaTime);
             if (stopTimer > 0) { stopTimer -= dt; dt = 0; }
             dt *= speed;
@@ -719,8 +706,8 @@ namespace PaintWorkshop
 
             if (finishTimer > 0)
             {
-                finishTimer -= dt;
-                if (finishTimer <= 0) { pic++; best = Mathf.Max(best, pic); LoadPicture(); }
+                finishTimer -= Time.unscaledDeltaTime;
+                if (finishTimer <= 0) LoadPicture();
             }
             else
             {
@@ -775,7 +762,7 @@ namespace PaintWorkshop
             float pct = 1f - (float)undone / tiles.Length;
             if (moneyText) moneyText.text = Fmt(money);
             bool boss = balance.IsBoss(pic);
-            if (titleText) titleText.text = (boss ? "보스 · " : "") + $"{pic + 1}번째 그림 · {Current.title}";
+            if (titleText) titleText.text = (boss ? "보스 · " : "") + $"{pic + 1} · {Current.title}";
             if (bossFill)
             {
                 if (bossFill.transform.parent.gameObject.activeSelf != boss)
@@ -806,7 +793,7 @@ namespace PaintWorkshop
             if (hintText) hintText.gameObject.SetActive(clock < 6 && earned <= 0);
             if (finishPanel && finishPanel.activeSelf && finishStars != null)
             {
-                float since = 2.2f - finishTimer;
+                float since = balance.repaintDelay - finishTimer;
                 for (int s = 0; s < finishStars.Length; s++)
                 {
                     bool on = s < stars;
@@ -841,11 +828,7 @@ namespace PaintWorkshop
             string brushAction = bulkMode == 0 ? "붓 강화" : $"붓 강화 ×{brushCount}";
             if (brushLabel) brushLabel.text = $"{brushAction} {Fmt(brushCost)}  (터치 {Fmt(BrushPow)})";
             if (brushButton) brushButton.interactable = brushCount > 0;
-            if (exhibitionButton) exhibitionButton.interactable = runDone >= exhibitionPictures;
-            if (exhibitionLabel)
-                exhibitionLabel.text = runDone < exhibitionPictures
-                    ? $"전시회 ({runDone}/{exhibitionPictures}장)"
-                    : $"전시회 열기 · 명성 +{ExhibitionGain}" + (fame > 0 ? $" (현재 {fame})" : "");
+            RefreshProgression();
         }
 
         void SkillUI(SkillButtonView v, int k, float max, string ready)
@@ -853,7 +836,7 @@ namespace PaintWorkshop
             if (!v) return;
             if (v.cooldown) v.cooldown.fillAmount = max > 0 ? cd[k] / max : 0;
             if (v.sub) v.sub.text = cd[k] > 0 ? Mathf.CeilToInt(cd[k]) + "초" : ready;
-            if (pic + 1 < balance.skillStart && v.sub) v.sub.text = $"{balance.skillStart}번째 그림에서 열림";
+            if (pic + 1 < balance.skillStart && v.sub) v.sub.text = $"{balance.skillStart}번째 그림부터";
             v.button.interactable = pic + 1 >= balance.skillStart && cd[k] <= 0 && finishTimer <= 0
                 && !(k == 0 ? bucketActive : rollerActive);
         }
@@ -861,10 +844,13 @@ namespace PaintWorkshop
         public static string Fmt(double n)
         {
             if (n < 1000) return Math.Floor(n).ToString();
-            string[] u = { "K", "M", "B", "T", "aa", "ab", "ac" };
-            int i = -1;
-            while (n >= 1000 && i < u.Length - 1) { n /= 1000; i++; }
-            return (n < 10 ? n.ToString("0.00") : n < 100 ? n.ToString("0.0") : Math.Floor(n).ToString()) + u[i];
+            if (double.IsInfinity(n)) return "∞";
+            string[] units = { "K", "M", "B", "T" };
+            int group = 0;
+            while (n >= 1000) { n /= 1000; group++; }
+            int letters = group - units.Length - 1;
+            string suffix = letters < 0 ? units[group - 1] : $"{(char)('a' + letters / 26)}{(char)('a' + letters % 26)}";
+            return (n < 10 ? n.ToString("0.00") : n < 100 ? n.ToString("0.0") : Math.Floor(n).ToString()) + suffix;
         }
     }
 }

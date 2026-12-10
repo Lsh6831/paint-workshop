@@ -113,7 +113,7 @@ namespace PaintWorkshop.EditorTools
         static Sprite ItemSprite(string n) => AssetDatabase.LoadAssetAtPath<Sprite>(Item(n));
 
         // ---------- 데이터 ----------
-        static PictureData[] Pictures()
+        internal static PictureData[] Pictures()
         {
             var defs = new (string file, string title, string pal, string[] rows)[]
             {
@@ -147,7 +147,7 @@ namespace PaintWorkshop.EditorTools
                 }
                 list[i] = a;
             }
-            return list;
+            return FieldPictures.Extend(list, Root + "/Data/Pictures");
         }
 
         static ToolData[] Tools()
@@ -282,8 +282,8 @@ namespace PaintWorkshop.EditorTools
             var percent = Txt(hud, "PercentText", 24, 140, 420, 38, "0% 칠함", 30, Hex("#cbbfd6"), TextAnchor.MiddleLeft);
             var time = Txt(hud, "TimeText", 460, 140, 596, 38, "0:00", 30, Hex("#ffe08a"), TextAnchor.MiddleRight);
 
-            var combo = Txt(canvas, "ComboText", 0, 0, 420, 90, "콤보 ×3", 60, Color.white, TextAnchor.MiddleRight);
-            Anchor(combo.rectTransform, new Vector2(.5f, 0), new Vector2(1, .5f), new Vector2(510, 840));
+            var combo = Txt(canvas, "ComboText", 0, 0, 420, 44, "콤보 ×3", ComboFontSize, Color.white, TextAnchor.MiddleRight);
+            Anchor(combo.rectTransform, new Vector2(.5f, 0), new Vector2(1, .5f), ComboPosition);
             combo.gameObject.AddComponent<Outline>().effectColor = Hex("#1d1626");
             combo.gameObject.SetActive(false);
             var hint = Txt(canvas, "HintText", 0, 0, 1000, 64, "회색 칸을 눌러 직접 칠해 보세요", 38, Color.white, TextAnchor.MiddleCenter);
@@ -329,7 +329,7 @@ namespace PaintWorkshop.EditorTools
                 cards[i] = v;
             }
             var brush = Btn(panel, "BrushButton", 20, 562, 510, 86, Hex("#f2b33d"), "붓 강화", 32, Hex("#3b2500"), out var brushLabel);
-            var exhibition = Btn(panel, "ExhibitionButton", 550, 562, 510, 86, Hex("#8a4fe0"), "전시회 (0/5장)", 32, Color.white, out var exhibitionLabel);
+            var rankUp = Btn(panel, "RankUpButton", 550, 562, 510, 86, Hex("#8a4fe0"), "랭크업", 32, Color.white, out var rankUpLabel);
             var gal = TL("Gallery", panel, 20, 664, 1040, 104);
             Img(gal, Hex("#231b2c"), round, true);
             Txt(gal, "Label", 22, 0, 140, 104, "갤러리", 32, Hex("#d8cde2"), TextAnchor.MiddleLeft);
@@ -352,8 +352,8 @@ namespace PaintWorkshop.EditorTools
             game.comboText = combo; game.hintText = hint; game.progressFill = progFill;
             game.finishPanel = finish.gameObject; game.finishBonus = bonus; game.finishStars = stars;
             game.cards = cards; game.bombButton = bomb; game.rollerButton = rollerBtn;
-            game.speedButton = speed; game.soundButton = sound; game.brushButton = brush; game.exhibitionButton = exhibition;
-            game.speedLabel = speedLabel; game.soundLabel = soundLabel; game.brushLabel = brushLabel; game.exhibitionLabel = exhibitionLabel;
+            game.speedButton = speed; game.soundButton = sound; game.brushButton = brush; game.rankUpButton = rankUp;
+            game.speedLabel = speedLabel; game.soundLabel = soundLabel; game.brushLabel = brushLabel; game.rankUpLabel = rankUpLabel;
             game.galleryRoot = thumbs;
             SceneUpgrader.AddMissing(game);
 
@@ -374,6 +374,9 @@ namespace PaintWorkshop.EditorTools
 
         internal static RectTransform TL(string name, Transform parent, float x, float y, float w, float h)
             => Rect(name, parent, new Vector2(0, 1), new Vector2(0, 1), new Vector2(0, 1), new Vector2(x, -y), new Vector2(w, h));
+
+        internal const int ComboFontSize = 28;
+        internal static readonly Vector2 ComboPosition = new Vector2(-90, 817);
 
         static void Anchor(RectTransform rt, Vector2 anchor, Vector2 pivot, Vector2 pos)
         {

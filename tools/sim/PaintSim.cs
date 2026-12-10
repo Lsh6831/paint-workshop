@@ -15,36 +15,60 @@ static class PaintSim
     sealed class Run
     {
         readonly Bot bot;
-        readonly double bossRate;
-        double rate;
+
         readonly int[] own = { 1, 0, 0, 0 }, level = new int[4];
         readonly double[] hp = new double[Count], max = new double[Count], lastHit = new double[Count];
         readonly double[] cooldown = new double[2], hitBudget = new double[4];
         TileKind[] kind;
-        int picture, remaining, brush, combo, focus, passive;
+        int picture, remaining, brush, combo, focus, passive, rank, starterLevel, dropLevel;
+        double inspiration, lifetimeSouls, soulWallet;
+        readonly double reserve;
+        bool farming;
         double now, money, lastDone = -10, taps;
 
-        public Run(Bot bot, double rate) { this.bot = bot; bossRate = rate; }
+        public Run(Bot bot, double reserve) { this.bot = bot; this.reserve = reserve; }
 
-        double Power(int i) => PaintBalance.Power(BasePower[i], UpgradePowerGrowth, level[i]);
-        double Brush => 2 * Math.Pow(1.5, brush);
+        double SoulMultiplier => Balance.SoulMultiplier(lifetimeSouls);
+        double Power(int i) => PaintBalance.Power(BasePower[i], UpgradePowerGrowth, level[i]) * SoulMultiplier * Balance.DropUpgrade(dropLevel);
+        double Brush => 2 * Math.Pow(1.5, brush) * SoulMultiplier;
+
+        void Credit(double payout)
+        {
+            double paint = payout * Balance.RankMultiplier(rank) * SoulMultiplier;
+            money += paint;
+            inspiration += paint * Balance.inspirationRate;
+        }
+
+        void ResetRun()
+        {
+            money = Balance.StartingPaint(starterLevel);
+            inspiration = 0;
+            brush = 0;
+            Array.Clear(own, 0, own.Length);
+            own[0] = 1;
+            Array.Clear(level, 0, level.Length);
+            Array.Clear(cooldown, 0, cooldown.Length);
+            Array.Clear(hitBudget, 0, hitBudget.Length);
+            taps = 0;
+        }
 
         void Shop()
         {
             if (bot == Bot.Idle) return;
             // Keep early active input comparable to a new player using only the starter tool.
-            if (picture == 0 && bot == Bot.Active && own[0] >= 3) return;
+            if (picture == 0 && rank == 0 && lifetimeSouls == 0 && bot == Bot.Active && own[0] >= 3) return;
             int choice = -1;
             double cost = 0, value = 0;
             for (int i = 0; i <= picture && i < own.Length; i++)
             {
                 double coverage = i == 1 ? 2.5 : 1;
                 Consider(i, PaintBalance.Cost(BaseCost[i], 1.35, own[i]), Power(i) * coverage);
-                if (bot <= Bot.Buyer || own[i] == 0 || picture < 2 && bot == Bot.Active) continue;
+                if (bot <= Bot.Buyer || own[i] == 0 || picture < 2 && rank == 0 && lifetimeSouls == 0 && bot == Bot.Active) continue;
                 Consider(i + 4, PaintBalance.Cost(BaseCost[i] * 1.2, 1.6, level[i]),
-                    coverage * own[i] * (PaintBalance.Power(BasePower[i], UpgradePowerGrowth, level[i] + 1) - Power(i)));
+                    coverage * own[i] * Power(i) * (PaintBalance.Power(BasePower[i], UpgradePowerGrowth, level[i] + 1) /
+                        PaintBalance.Power(BasePower[i], UpgradePowerGrowth, level[i]) - 1));
             }
-            if (bot == Bot.Active && picture >= 2)
+            if (bot == Bot.Active && (picture >= 2 || rank > 0 || lifetimeSouls > 0))
                 Consider(8, PaintBalance.Cost(20, 1.6, brush), 3 * Brush * .5 / DropHits);
             if (choice < 0) return;
             money -= cost;
@@ -54,7 +78,8 @@ static class PaintSim
 
             void Consider(int candidate, double price, double gain)
             {
-                if (price > money || gain / price <= value) return;
+                double bank = farming && bot == Bot.Active ? reserve * Balance.PictureCost(picture + 1) : 0;
+                if (price > money - bank || gain / price <= value) return;
                 choice = candidate;
                 cost = price;
                 value = gain / price;
@@ -90,7 +115,7 @@ static class PaintSim
                 pay *= Balance.goldPayout;
                 for (int k = 0; k < 2; k++) cooldown[k] = Math.Max(0, cooldown[k] - Balance.goldCooldown);
             }
-            money += pay;
+            Credit(pay);
         }
 
         void PaintDrops()
@@ -98,7 +123,7 @@ static class PaintSim
             double frequency = DropHits * Math.Sqrt((double)remaining / Count);
             for (int i = 0; i < own.Length; i++)
             {
-                hitBudget[i] += own[i] * frequency * rate * Step;
+                hitBudget[i] += own[i] * frequency * Step;
                 while (hitBudget[i] >= 1 && remaining > 0)
                 {
                     hitBudget[i]--;
@@ -151,23 +176,21 @@ static class PaintSim
                         yield return (row + y) * Cols + col + x;
         }
 
-        public string Play(int p)
+        double Play(int p)
         {
             picture = p;
-            rate = Balance.IsBoss(p) ? bossRate : 1;
             StartPicture();
-            int retries = 0;
             double attempt = 0;
             for (int ticks = 1; ticks <= 300 / Step; ticks++)
             {
                 now += Step;
                 attempt += Step;
-                for (int k = 0; k < 2; k++) cooldown[k] = Math.Max(0, cooldown[k] - Step * rate);
+                for (int k = 0; k < 2; k++) cooldown[k] = Math.Max(0, cooldown[k] - Step);
                 Shop();
                 PaintDrops();
                 if (bot == Bot.Active)
                 {
-                    taps += 3 * rate * Step;
+                    taps += 3 * Step;
                     while (taps >= 1 && remaining > 0)
                     {
                         taps--;
@@ -180,9 +203,8 @@ static class PaintSim
                 {
                     double target = 35 + 8 * p;
                     int stars = attempt <= target ? 3 : attempt <= target * 2 ? 2 : 1;
-                    money += max.Sum() * Balance.RewardScale(p) * (1 + stars * .5) * (Balance.IsBoss(p) ? Balance.bossBonus : 1);
-                    for (int k = 0; k < 2; k++) cooldown[k] = Math.Max(0, cooldown[k] - 2.2);
-                    return (ticks * Step).ToString("0.0") + (retries > 0 ? $" (retry {retries})" : "");
+                    Credit(max.Sum() * Balance.RewardScale(p) * (1 + stars * .5) * (Balance.IsBoss(p) ? Balance.bossBonus : 1));
+                    return ticks * Step;
                 }
                 if (p + 1 >= Balance.dryingStart)
                     for (int i = 0; i < Count; i++)
@@ -190,35 +212,95 @@ static class PaintSim
                             hp[i] = Math.Min(max[i], hp[i] + max[i] * Balance.dryingRate * Step);
                 if (Balance.IsBoss(p) && attempt >= Balance.bossSeconds)
                 {
-                    retries++;
                     attempt = 0;
                     StartPicture();
                 }
             }
-            return ">300";
+            return double.PositiveInfinity;
+        }
+        bool ClearTo(int target, ref int repaints)
+        {
+            const double maxFarmSeconds = 1800;
+            double runStart = now;
+            for (int p = 0; p <= target; p++)
+            {
+                farming = false;
+                if (double.IsPositiveInfinity(Play(p))) return false;
+                if (p == target) return true;
+
+                double nextCost = Balance.PictureCost(p + 1);
+                farming = true;
+                while (money < nextCost)
+                {
+                    if (now - runStart >= maxFarmSeconds) return false;
+                    now += Balance.repaintDelay;
+                    for (int k = 0; k < 2; k++) cooldown[k] = Math.Max(0, cooldown[k] - Balance.repaintDelay);
+                    repaints++;
+                    if (double.IsPositiveInfinity(Play(p))) return false;
+                }
+                money -= nextCost;
+            }
+            return true;
+        }
+
+        public (double first, double second, double gate, double prestige, int repaints, double souls) Climb(bool ascend)
+        {
+            const int fieldCount = 15;
+            double started = now;
+            double first = double.PositiveInfinity, second = double.PositiveInfinity;
+            int repaints = 0;
+            for (rank = 0; rank < Balance.prestigeRank; rank++)
+            {
+                if (!ClearTo(Balance.RankPicture(rank, fieldCount), ref repaints))
+                    return (first, second, double.PositiveInfinity, double.PositiveInfinity, repaints, 0);
+                if (rank == 0) first = now - started;
+                if (rank == 1) second = now - started;
+                ResetRun();
+            }
+            double gate = now - started;
+
+            // The new rank begins with zero inspiration. Clear that rank's target once
+            // before converting so the first and return trips use the same cash-out rule.
+            if (!ClearTo(Balance.RankPicture(rank, fieldCount), ref repaints))
+                return (first, second, gate, double.PositiveInfinity, repaints, 0);
+            double gain = Balance.SoulsFor(inspiration);
+            if (ascend && gain > 0)
+            {
+                lifetimeSouls += gain;
+                soulWallet += gain;
+                // Retain the passive bonus on every lifetime soul, even after spending.
+                for (int i = 0; i < 2; i++)
+                {
+                    double price = Balance.SoulCost(1, dropLevel);
+                    if (soulWallet < price) break;
+                    soulWallet -= price;
+                    dropLevel++;
+                }
+                double starterPrice = Balance.SoulCost(0, starterLevel);
+                if (soulWallet >= starterPrice)
+                {
+                    soulWallet -= starterPrice;
+                    starterLevel++;
+                }
+                ResetRun();
+            }
+            return (first, second, gate, now - started, repaints, gain);
         }
     }
 
     static void Main()
     {
         System.Threading.Thread.CurrentThread.CurrentCulture = System.Globalization.CultureInfo.InvariantCulture;
-        Console.WriteLine("Bot                 " + string.Join(" ", Enumerable.Range(1, 10).Select(i => $"P{i, -13}")));
-        foreach (Bot bot in Enum.GetValues(typeof(Bot))) Print(bot, 1);
-        Print(Bot.Active, .6);
+        Console.WriteLine("Bot / reserve       Rank #1    Rank #2    Gate       Prestige     Repaints    Souls    Return     Speedup");
+        foreach (Bot bot in Enum.GetValues(typeof(Bot)))
+            foreach (double reserve in bot == Bot.Active ? new[] { 0d, .25, .50, .60, .65, .70, .75, .80, .85, .90, 1 } : new[] { 0d })
+            {
+                var run = new Run(bot, reserve);
+                var first = run.Climb(true);
+                double again = first.souls > 0 ? run.Climb(false).prestige : double.PositiveInfinity;
+                Console.WriteLine($"{bot,-10}{reserve,7:P0} {Minutes(first.first),10} {Minutes(first.second),10} {Minutes(first.gate),9} {Minutes(first.prestige),11} {first.repaints,11} {first.souls,8} {Minutes(again),9} {(double.IsPositiveInfinity(again) ? "—" : (first.prestige / again).ToString("0.00")),9}");
+            }
     }
 
-    static void Print(Bot bot, double rate)
-    {
-        var run = new Run(bot, rate);
-        string name = rate == 1 ? bot.ToString() : "Active boss at 60%";
-        Console.Write($"{name,-20}");
-        bool stalled = false;
-        for (int i = 0; i < 10; i++)
-        {
-            string time = stalled ? "-" : run.Play(i);
-            Console.Write($"{time,-15}");
-            stalled |= time == ">300";
-        }
-        Console.WriteLine();
-    }
+    static string Minutes(double seconds) => double.IsPositiveInfinity(seconds) ? "stalled" : $"{seconds / 60:0.00}m";
 }

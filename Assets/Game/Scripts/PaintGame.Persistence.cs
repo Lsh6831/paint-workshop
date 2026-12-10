@@ -1,34 +1,26 @@
 using System;
-using System.Collections.Generic;
 using UnityEngine;
 
 namespace PaintWorkshop
 {
     public partial class PaintGame
     {
-        const string SaveKey = "PaintWorkshop.Progress.v1";
+        const string SaveKey = "PaintWorkshop.Progress.v2";
         const float AutosaveSeconds = 10;
-        const double OfflineMinimumSeconds = 60, OfflineMaximumSeconds = 8 * 3600;
-        readonly List<GalleryEntry> gallery = new List<GalleryEntry>();
+        const double OfflineMinimumSeconds = 60;
         double offlinePaint;
         float autosaveAt, toastUntil;
         bool readyToSave;
 
         [Serializable]
-        class GalleryEntry
-        {
-            public int picture, stars;
-        }
-
-        [Serializable]
         class Progress
         {
-            public double money, earned, runEarned, offlinePaint;
-            public int fame, pic, best, runDone, brush;
+            public double money, earned, offlinePaint, inspiration, souls, lifetimeSouls;
+            public int pic, best, brush, rank;
             public int[] own, lvl;
             public bool sound;
             public long savedAt;
-            public List<GalleryEntry> gallery;
+            public int[] runStars, bestStars, soulLevels;
         }
 
         void Restore()
@@ -39,13 +31,18 @@ namespace PaintWorkshop
             catch (ArgumentException) { return; }
             if (data == null || data.savedAt <= 0) return;
 
-            money = data.money; earned = data.earned; runEarned = data.runEarned;
-            fame = data.fame; pic = Math.Max(0, data.pic); best = Math.Max(pic, data.best);
-            runDone = data.runDone; brush = data.brush; sound = data.sound;
+            money = data.money; earned = data.earned;
+            best = Mathf.Clamp(data.best, 0, pictures.Length - 1);
+            pic = Mathf.Clamp(data.pic, 0, best);
+            brush = data.brush; sound = data.sound;
+            rank = Mathf.Clamp(data.rank, 0, RankNames.Length - 1);
+            inspiration = data.inspiration; souls = data.souls; lifetimeSouls = data.lifetimeSouls;
+            if (data.runStars != null) Array.Copy(data.runStars, runStars, Math.Min(data.runStars.Length, runStars.Length));
+            var savedBest = data.bestStars ?? data.runStars;
+            if (savedBest != null) Array.Copy(savedBest, bestStars, Math.Min(savedBest.Length, bestStars.Length));
+            if (data.soulLevels != null) Array.Copy(data.soulLevels, soulLevels, Math.Min(data.soulLevels.Length, soulLevels.Length));
             if (data.own != null) Array.Copy(data.own, own, Math.Min(data.own.Length, own.Length));
             if (data.lvl != null) Array.Copy(data.lvl, lvl, Math.Min(data.lvl.Length, lvl.Length));
-            if (data.gallery != null) gallery.AddRange(data.gallery);
-            foreach (var entry in gallery) AddThumb(pictures[entry.picture % pictures.Length], entry.stars);
 
             offlinePaint = data.offlinePaint;
             AwardOffline(data.savedAt);
@@ -58,7 +55,7 @@ namespace PaintWorkshop
             double power = 0;
             for (int i = 0; i < tools.Length; i++) power += own[i] * Power(i);
             double dps = power * dropSpeed / cellSize * .35;
-            offlinePaint += Math.Floor(dps * Math.Min(away, OfflineMaximumSeconds) * .5);
+            offlinePaint += Math.Floor(dps * Math.Min(away, balance.OfflineHours(soulLevels[2]) * 3600) * .5 * PaintMultiplier);
         }
 
         void ShowOffline()
@@ -73,7 +70,7 @@ namespace PaintWorkshop
             if (offlinePaint <= 0) return;
             double pay = offlinePaint;
             offlinePaint = 0;
-            money += pay; earned += pay; runEarned += pay;
+            CreditPaint(pay);
             ShowOffline();
             Toast("오프라인 물감 +" + Fmt(pay));
             SaveProgress();
@@ -83,12 +80,12 @@ namespace PaintWorkshop
         void SaveProgress()
         {
             if (!readyToSave) return;
-            int next = finishTimer > 0 ? pic + 1 : pic;
             var data = new Progress
             {
-                money = money, earned = earned, runEarned = runEarned, offlinePaint = offlinePaint,
-                fame = fame, pic = next, best = Math.Max(best, next), runDone = runDone, brush = brush,
-                own = own, lvl = lvl, sound = sound, gallery = gallery,
+                money = money, earned = earned, offlinePaint = offlinePaint,
+                inspiration = inspiration, souls = souls, lifetimeSouls = lifetimeSouls,
+                pic = pic, best = best, brush = brush, rank = rank, runStars = runStars, bestStars = bestStars, soulLevels = soulLevels,
+                own = own, lvl = lvl, sound = sound,
                 savedAt = DateTimeOffset.UtcNow.ToUnixTimeSeconds()
             };
             PlayerPrefs.SetString(SaveKey, JsonUtility.ToJson(data));

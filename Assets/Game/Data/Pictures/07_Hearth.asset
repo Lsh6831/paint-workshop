@@ -1,0 +1,39 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 32eeba10606e2c14b971c38dc6636449, type: 3}
+  m_Name: 07_Hearth
+  m_EditorClassIdentifier: Assembly-CSharp::PaintWorkshop.PictureData
+  title: "\uC815\uC6D0 \uC624\uB450\uB9C9"
+  palette:
+  - key: b
+    color: {r: 0.7254902, g: 0.88235295, b: 0.95686275, a: 1}
+  - key: r
+    color: {r: 0.8745098, g: 0.5176471, b: 0.37254903, a: 1}
+  - key: g
+    color: {r: 0.44313726, g: 0.3254902, b: 0.27058825, a: 1}
+  - key: L
+    color: {r: 1, g: 0.9098039, b: 0.6313726, a: 1}
+  rows:
+  - bbbbbbbbbbbb
+  - bbbbbbbbbbbb
+  - bbbbbbbbbbbb
+  - bbbbbrrbbbbb
+  - bbbbrrrrbbbb
+  - bbbrrrrrrbbb
+  - bbrrrrrrrrbb
+  - bbbLLLLLLbbb
+  - bbbLgLLgLbbb
+  - bbbLLggLLbbb
+  - bbbLLggLLbbb
+  - bbbbbbbbbbbb
+  - bbbbbbbbbbbb
+  - bbbbbbbbbbbb

@@ -130,6 +130,26 @@ namespace PaintWorkshop.EditorTools
                 EditorUtility.SetDirty(tile);
                 changed = true;
             }
+            changed |= ProgressionScene.AddMissing(game, panel, hud, canvas);
+            var title = game.titleText;
+            if (title && (title.horizontalOverflow != HorizontalWrapMode.Overflow ||
+                !title.resizeTextForBestFit || title.resizeTextMinSize != 24))
+            {
+                title.horizontalOverflow = HorizontalWrapMode.Overflow;
+                title.resizeTextForBestFit = true;
+                title.resizeTextMinSize = 24;
+                changed = true;
+            }
+            var combo = game.comboText;
+            if (combo && (combo.rectTransform.anchoredPosition != ComboPosition ||
+                combo.fontSize != ComboFontSize || combo.resizeTextMaxSize != ComboFontSize))
+            {
+                combo.rectTransform.anchoredPosition = ComboPosition;
+                combo.rectTransform.sizeDelta = new Vector2(420, 44);
+                combo.fontSize = ComboFontSize;
+                combo.resizeTextMaxSize = ComboFontSize;
+                changed = true;
+            }
             if (changed) EditorUtility.SetDirty(game);
             return changed;
         }

@@ -1,4 +1,5 @@
 using System;
+using System.Collections;
 using System.Collections.Generic;
 using System.IO;
 using System.Reflection;
@@ -19,6 +20,7 @@ namespace PaintWorkshop.EditorTools
         const string LogPath = "Logs/paint_devtools.log";
         const string StateKey = "PaintWorkshop.DevQueue";
         static double waitUntil;
+        static PaintGame captureHost;
 
         static DevTools()
         {
@@ -85,9 +87,29 @@ namespace PaintWorkshop.EditorTools
             return game;
         }
 
+        static IEnumerator CaptureAfterFrame(string path)
+        {
+            yield return null;
+            yield return new WaitForEndOfFrame();
+            Texture2D screenshot = null;
+            try
+            {
+                screenshot = ScreenCapture.CaptureScreenshotAsTexture();
+                File.WriteAllBytes(path, screenshot.EncodeToPNG());
+                Log("ok shot:" + path);
+            }
+            catch (Exception e) { Log("ERROR shot:" + path + " " + e.Message); }
+            finally
+            {
+                if (screenshot) UnityEngine.Object.Destroy(screenshot);
+                captureHost = null;
+            }
+        }
+
         static void Poll()
         {
-            if (EditorApplication.isCompiling || EditorApplication.isUpdating) return;
+            if (EditorApplication.isCompiling || EditorApplication.isUpdating ||
+                EditorApplication.isPlaying != EditorApplication.isPlayingOrWillChangePlaymode || captureHost) return;
             if (File.Exists(RequestPath))
             {
                 var lines = File.ReadAllLines(RequestPath);
@@ -108,7 +130,14 @@ namespace PaintWorkshop.EditorTools
                 else if (cmd.StartsWith("wait:")) waitUntil = EditorApplication.timeSinceStartup + double.Parse(cmd.Substring(5));
                 else if (cmd.StartsWith("skill:")) UnityEngine.Object.FindAnyObjectByType<PaintGame>()?.SendMessage("UseSkill", int.Parse(cmd.Substring(6)));
                 else if (cmd.StartsWith("speed")) UnityEngine.Object.FindAnyObjectByType<PaintGame>()?.speedButton.onClick.Invoke();
-                else if (cmd.StartsWith("shot:")) ScreenCapture.CaptureScreenshot(cmd.Substring(5));
+                else if (cmd.StartsWith("shot:"))
+                {
+                    var game = PlayGame();
+                    EditorWindow.GetWindow(typeof(Editor).Assembly.GetType("UnityEditor.GameView")).Focus();
+                    game.StartCoroutine(CaptureAfterFrame(cmd.Substring(5)));
+                    captureHost = game;
+                    return;
+                }
                 else if (cmd == "portrait") SetPortrait();
                 else if (cmd.StartsWith("menu:"))
                 {
@@ -121,6 +150,12 @@ namespace PaintWorkshop.EditorTools
                     if (!UnityEditor.SceneManagement.EditorSceneManager.SaveOpenScenes())
                         throw new InvalidOperationException("씬을 저장할 수 없습니다.");
                 }
+                else if (cmd.StartsWith("tab:")) PlayGame().DebugTab(int.Parse(cmd.Substring(4)));
+                else if (cmd.StartsWith("unlock:")) PlayGame().DebugUnlock(int.Parse(cmd.Substring(7)));
+                else if (cmd == "clear") PlayGame().DebugClear();
+                else if (cmd == "rankup") PlayGame().DebugRankUp();
+                else if (cmd == "prestige") PlayGame().DebugPrestige();
+                else if (cmd == "confirm") PlayGame().confirmYes.onClick.Invoke();
                 else if (cmd.StartsWith("pic:")) PlayGame().DebugJump(int.Parse(cmd.Substring(4)));
                 else if (cmd.StartsWith("money:"))
                     PlayGame().DebugMoney(double.Parse(cmd.Substring(6), System.Globalization.CultureInfo.InvariantCulture));
