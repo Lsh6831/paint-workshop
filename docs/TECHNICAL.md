@@ -15,7 +15,7 @@ Dec 10, 2026 · @LeeSeunghun
 | 빌드 대상 | Android APK |
 | 저장소 | GitHub 비공개 저장소 `Lsh6831/paint-workshop`, 브랜치 `main` |
 | 로컬 경로 | `D:\Unity\paint-workshop` |
-| 커밋 | 11개, 최신 `ee4e4ab` |
+| 개발 기간 | 2026-12-10 12:00~18:00 (6시간 집중 개발) |
 
 ## 프로젝트 구조
 
@@ -27,7 +27,7 @@ Dec 10, 2026 · @LeeSeunghun
 | `Assets/Game/Scripts/` | 런타임 스크립트 16개 |
 | `Assets/Game/Editor/` | 씬 생성·갱신, 개발 도구, 빌드 스크립트 11개 |
 | `Assets/Game/Art/UI/` | 내비·사이드 아이콘, 랭크 엠블럼, 공방 배경 |
-| `docs/` | 레벨 설계, UI 참고, 작업 지시서, 스크린샷, 아트 원본 |
+| `docs/` | 레벨 설계, UI 참고, 스크린샷, 아트 원본 |
 | `tools/` | 유니티 밖 컴파일 스크립트, 밸런스 시뮬레이터 |
 | `Builds/` | APK 출력 (git 제외) |
 
@@ -150,8 +150,8 @@ APK는 메뉴 **Paint Workshop → Android APK 빌드** 또는 명령 `build:apk
 
 | 빌드 | 시각 (2026-12-10) | 크기 | 결과 | 파일 |
 | --- | --- | --: | --- | --- |
-| 최종 | 18:54 | 47,066,176 B | Succeeded, 오류 0 | `Builds/PaintWorkshop_final_1854.apk` |
-| 임시 | 16:34 | 44,183,248 B | Succeeded, 오류 0 | `Builds/PaintWorkshop_temp_1634.apk` |
+| 제출본 | 18:54 | 47,066,176 B | Succeeded, 오류 0 | `Builds/PaintWorkshop_final_1854.apk` |
+| 중간 점검 | 16:34 | 44,183,248 B | Succeeded, 오류 0 | `Builds/PaintWorkshop_temp_1634.apk` |
 
 마지막 빌드는 항상 `Builds/PaintWorkshop.apk`에도 있다. `Builds/`와 Android 빌드 임시 폴더 `.utmp/`는 `.gitignore`로 저장소에서 제외한다.
 
@@ -162,7 +162,7 @@ APK는 메뉴 **Paint Workshop → Android APK 빌드** 또는 명령 `build:apk
 - [ ] 앱 아이콘과 패키지 이름 확인
 - [ ] 스토어 배포 시 서명 키와 AAB 빌드 설정
 
-## 알려진 제약과 다음 작업
+## 알려진 제약과 향후 계획
 
 ### 제약
 
@@ -172,10 +172,10 @@ APK는 메뉴 **Paint Workshop → Android APK 빌드** 또는 명령 `build:apk
 | 갱신 메뉴는 이미 있는 오브젝트를 건너뜀 | 기존 레이아웃 변경은 반영 안 됨 | 항상 도는 Refresh 단계에 추가하거나 씬을 다시 만듦 |
 | 저장 키 버전을 올리면 이전 진행이 사라짐 | 테스터 진행 초기화 | 변환 코드 없이 초기화 (프로토타입) |
 | 레거시 UI `Text` | 폰트 품질·외곽선 제한 | 정식 개발 시 TextMeshPro로 교체 검토 |
-| UI 겹침 순서가 하이어라키 순서에 의존 | 창·토스트가 가려질 수 있음 | 고도화 2차 레이어 정리에서 해결 |
+| UI 겹침 순서가 하이어라키 순서에 의존 | 창·토스트가 가려질 수 있음 | 정식 버전에서 레이어별 Canvas로 순서 고정 |
 
-### 다음 작업
+### 향후 계획
 
-- [ ] UI 레이어 컨테이너 L00 배경 \~ L80 알림, 각자 Canvas sortingOrder 지정, `docs/UI_LAYERS.md`와 `dump:layers` 겹침 검사
-- [ ] 고도화 2차 기능: 작업실 생산 풀, 저금통, 7일 출석 선물, 별 마일스톤 (`docs/BRIEF_CODEX_8.md`)
-- [ ] 실기기 검증과 성능 측정
+- **UI 겹침 순서 체계화**: 레이어별 Canvas(L00 배경 ~ L80 알림)로 앞뒤 순서를 고정하고, 겹침을 자동으로 검사하는 개발 명령을 추가한다.
+- **장기 접속 시스템**: 작업실 생산 확장, 저금통, 7일 출석 선물, 별 목표 보상
+- **출시 준비**: 실기기 검증과 성능 측정, 서명 키와 AAB 빌드
