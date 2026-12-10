@@ -107,9 +107,11 @@ namespace PaintWorkshop
         float StarTarget(int p) => starTimeBase + starTimePerPicture * p;
         PictureData Current => pictures[pic];
 
-        double SumPow()
+        double SumPow() => BrushPow + DropPower();
+
+        double DropPower()
         {
-            double s = BrushPow;
+            double s = 0;
             for (int i = 0; i < tools.Length; i++) s += own[i] * Power(i);
             return s;
         }
@@ -125,6 +127,7 @@ namespace PaintWorkshop
             sfx = gameObject.AddComponent<AudioSource>();
             sfx.playOnAwake = false;
             BuildClips();
+            swishClip = Tone("Brush Swish", 0, .1f, 2);
             Wire();
             FitCamera();
             Restore();
@@ -153,6 +156,7 @@ namespace PaintWorkshop
             soundButton.onClick.AddListener(() => { sound = !sound; soundLabel.text = sound ? "소리 켬" : "소리 끔"; });
             brushButton.onClick.AddListener(UpgradeBrush);
             WireProgression();
+            WireWindows();
             if (offlineClaim) offlineClaim.onClick.AddListener(ClaimOffline);
             if (bulkButton) bulkButton.onClick.AddListener(() => { bulkMode = (bulkMode + 1) % 3; RefreshUI(); });
         }
@@ -184,7 +188,7 @@ namespace PaintWorkshop
             if (best < tools[i].unlockPicture) return;
             int count = Quote(i, false, out double cost);
             if (count == 0) return;
-            money -= cost; own[i] += count;
+            money -= cost; own[i] += count; CountGoal(3, count);
             SyncDrops(); Play(chimeClip, 1.2f, .5f); RefreshUI();
         }
 
@@ -231,6 +235,7 @@ namespace PaintWorkshop
         // ---------- 그림 ----------
         void LoadPicture()
         {
+            ResetStroke();
             var p = Current;
             double hp = balance.HpFor(pic);
             var layout = balance.Layout(pic, tiles.Length);
@@ -285,12 +290,14 @@ namespace PaintWorkshop
         void Complete(int i)
         {
             var t = tiles[i];
+            CountGoal(0);
             t.done = true; t.hp = 0; t.pop = 1; t.flash = 1;
             combo = clock - lastDone < 1.2f ? combo + 1 : 1;
             lastDone = clock;
-            double pay = t.max * balance.RewardScale(pic) * PaintMultiplier * (combo >= 10 ? 1.2 : 1);
+            double pay = t.max * balance.RewardScale(pic) * ActivePaintMultiplier * (combo >= 10 ? 1.2 : 1);
             if (t.kind == TileKind.Gold)
             {
+                CountGoal(5);
                 pay *= balance.goldPayout;
                 for (int k = 0; k < cd.Length; k++) cd[k] = Mathf.Max(0, cd[k] - balance.goldCooldown);
                 Toast("황금 칸 +" + Fmt(pay));
@@ -308,15 +315,18 @@ namespace PaintWorkshop
 
         void FinishPicture()
         {
+            CountGoal(1);
+            if (balance.IsBoss(pic)) CountGoal(6);
             float target = StarTarget(pic);
             stars = elapsed <= target ? 3 : elapsed <= target * 2 ? 2 : 1;
             double total = 0;
             foreach (var t in tiles) total += t.max;
-            bonus = total * balance.RewardScale(pic) * (1 + stars * .5) * PaintMultiplier;
+            bonus = total * balance.RewardScale(pic) * (1 + stars * .5) * ActivePaintMultiplier;
             if (balance.IsBoss(pic)) bonus *= balance.bossBonus;
             CreditPaint(bonus);
             finishTimer = Mathf.Max(.01f, balance.repaintDelay);
             shake = .15f;
+            earnedStars += Math.Max(0, stars - runStars[pic]);
             runStars[pic] = Math.Max(runStars[pic], stars);
             bestStars[pic] = Math.Max(bestStars[pic], stars);
             SaveProgress();
@@ -461,7 +471,7 @@ namespace PaintWorkshop
         }
 
         // ---------- 스킬 ----------
-        float SkillCooldown(int k) => balance.SkillCooldown(pic, k == 0 ? bombCooldown : rollerCooldown);
+        float SkillCooldown(int k) => balance.SkillCooldown(pic, k == 0 ? bombCooldown : rollerCooldown) / (1 + researchLevels[1] * researchBonus[1]);
 
         void UseSkill(int k)
         {
@@ -469,6 +479,7 @@ namespace PaintWorkshop
             if (k == 0 ? bucketActive : rollerActive) return;
             double pw = SumPow() * balance.SkillPowerScale(pic);
             cd[k] = SkillCooldown(k);
+            CountGoal(2);
             if (k == 0)
             {
                 int bestCell = -1; double bestScore = -1;
@@ -688,21 +699,17 @@ namespace PaintWorkshop
             if (Time.unscaledTime >= autosaveAt) SaveProgress();
             if (toastText && Time.unscaledTime >= toastUntil && toastText.gameObject.activeSelf)
                 toastText.gameObject.SetActive(false);
-            if ((offlinePanel && offlinePanel.activeSelf) || (confirmPanel && confirmPanel.activeSelf)) return;
+            UpdateWindowBack();
+            if ((offlinePanel && offlinePanel.activeSelf) || (confirmPanel && confirmPanel.activeSelf)) { EndStroke(); return; }
             float dt = Mathf.Min(.05f, Time.deltaTime);
             if (stopTimer > 0) { stopTimer -= dt; dt = 0; }
             dt *= speed;
             clock += dt;
 
             FitCamera();
-            if (Input.GetMouseButtonDown(0) && (EventSystem.current == null || !EventSystem.current.IsPointerOverGameObject()) && cam)
-            {
-                Vector2 w = cam.ScreenToWorldPoint(Input.mousePosition);
-                int i = CellAt(w);
-                if (Undone(i) && finishTimer <= 0) { Damage(i, BrushPow, w); Ring(w, Color.white, false); }
-            }
-            if (Input.GetKeyDown(KeyCode.Alpha1)) UseSkill(0);
-            if (Input.GetKeyDown(KeyCode.Alpha2)) UseSkill(1);
+            UpdateStroke();
+            if (!WindowOpen && Input.GetKeyDown(KeyCode.Alpha1)) UseSkill(0);
+            if (!WindowOpen && Input.GetKeyDown(KeyCode.Alpha2)) UseSkill(1);
 
             if (finishTimer > 0)
             {
@@ -736,7 +743,7 @@ namespace PaintWorkshop
                 if (t.flash > 0) t.flash = Mathf.Max(0, t.flash - dt * 4);
                 t.drying = pic + 1 >= balance.dryingStart && !t.done && t.hp < t.max
                     && clock - t.lastHit >= balance.dryingDelay && balance.dryingRate > 0;
-                if (t.drying) t.hp = Math.Min(t.max, t.hp + t.max * balance.dryingRate * dt);
+                if (t.drying) t.hp = Math.Min(t.max, t.hp + t.max * balance.dryingRate * dt / (1 + researchLevels[2] * researchBonus[2]));
                 t.Render(cellSize, clock);
             }
             if (clock - lastDone > 1.2f) combo = 0;
@@ -760,9 +767,9 @@ namespace PaintWorkshop
         {
             int undone = UndoneCount();
             float pct = 1f - (float)undone / tiles.Length;
-            if (moneyText) moneyText.text = Fmt(money);
+            if (moneyText) moneyText.text = (windows.Length > 0 ? "물감 " : "") + Fmt(money);
             bool boss = balance.IsBoss(pic);
-            if (titleText) titleText.text = (boss ? "보스 · " : "") + $"{pic + 1} · {Current.title}";
+            if (titleText) titleText.text = (boss ? "보스 · " : "") + $"그림 {pic + 1} · {Current.title}";
             if (bossFill)
             {
                 if (bossFill.transform.parent.gameObject.activeSelf != boss)
@@ -816,7 +823,8 @@ namespace PaintWorkshop
                 string goal = next > 0 ? $"Lv.{next} ×{PaintBalance.MilestoneMultiplier(next)}까지 {next - lvl[i]}" : t.description;
                 c.statsText.text = $"×{own[i]} · Lv.{lvl[i]} · 위력 {Fmt(Power(i))}\n{goal}";
                 int buys = Quote(i, false, out double bc), upgrades = Quote(i, true, out double uc);
-                c.buyText.text = (bulkMode == 0 ? "구매 " : $"구매 ×{buys} ") + Fmt(bc);
+                c.buyText.text = (bulkMode != 0 && !c.buyQuantity ? $"구매 ×{buys} " : "구매 ") + Fmt(bc);
+                if (c.buyQuantity) c.buyQuantity.text = "×" + Math.Max(1, buys);
                 c.upgradeText.text = (bulkMode == 0 ? "강화 " : $"강화 ×{upgrades} ") + Fmt(uc);
                 c.buyButton.interactable = !locked && buys > 0;
                 c.upgradeButton.interactable = !locked && own[i] > 0 && upgrades > 0;
@@ -826,9 +834,10 @@ namespace PaintWorkshop
             SkillUI(rollerButton, 1, SkillCooldown(1), "두 줄 밀기");
             int brushCount = Quote(brush, 20, 1.6, out double brushCost);
             string brushAction = bulkMode == 0 ? "붓 강화" : $"붓 강화 ×{brushCount}";
-            if (brushLabel) brushLabel.text = $"{brushAction} {Fmt(brushCost)}  (터치 {Fmt(BrushPow)})";
+            if (brushLabel) brushLabel.text = $"{brushAction} {Fmt(brushCost)}  · Lv.{brush} · 위력 {Fmt(BrushPow)} · {BrushWidthLabel}";
             if (brushButton) brushButton.interactable = brushCount > 0;
             RefreshProgression();
+            RefreshWindows();
         }
 
         void SkillUI(SkillButtonView v, int k, float max, string ready)

@@ -19,7 +19,11 @@ namespace PaintWorkshop
             public int pic, best, brush, rank;
             public int[] own, lvl;
             public bool sound;
-            public long savedAt;
+            public long savedAt, boosterStarted;
+            public double offlineSeconds;
+            public float speed = 1;
+            public int[] researchLevels, missionProgress, lifetimeGoals, achievementTiers;
+            public int claimedStarGoals, earnedStars;
             public int[] runStars, bestStars, soulLevels;
         }
 
@@ -44,32 +48,49 @@ namespace PaintWorkshop
             if (data.own != null) Array.Copy(data.own, own, Math.Min(data.own.Length, own.Length));
             if (data.lvl != null) Array.Copy(data.lvl, lvl, Math.Min(data.lvl.Length, lvl.Length));
 
+            RestoreCounters(data.researchLevels, researchLevels);
+            RestoreCounters(data.missionProgress, missionProgress);
+            RestoreCounters(data.lifetimeGoals, lifetimeGoals);
+            RestoreCounters(data.achievementTiers, achievementTiers);
+            claimedStarGoals = data.claimedStarGoals;
+            earnedStars = data.earnedStars;
+            if (earnedStars == 0) foreach (int count in bestStars) earnedStars += count;
+            boosterStarted = data.boosterStarted;
+            offlineSeconds = Math.Max(0, data.offlineSeconds);
+            speed = data.speed > 1 ? data.speed : 1;
+            speedLabel.text = "속도 ×" + speed;
             offlinePaint = data.offlinePaint;
+            if (offlineSeconds == 0 && offlinePaint > 0 && OfflineRate > 0)
+                offlineSeconds = Math.Min(OfflineMaxSeconds, offlinePaint / OfflineRate);
             AwardOffline(data.savedAt);
+        }
+
+        static void RestoreCounters(int[] saved, int[] current)
+        {
+            if (saved != null) Array.Copy(saved, current, Math.Min(saved.Length, current.Length));
         }
 
         void AwardOffline(long savedAt)
         {
             double away = DateTimeOffset.UtcNow.ToUnixTimeSeconds() - savedAt;
             if (away < OfflineMinimumSeconds) return;
-            double power = 0;
-            for (int i = 0; i < tools.Length; i++) power += own[i] * Power(i);
-            double dps = power * dropSpeed / cellSize * .35;
-            offlinePaint += Math.Floor(dps * Math.Min(away, balance.OfflineHours(soulLevels[2]) * 3600) * .5 * PaintMultiplier);
+            double seconds = Math.Min(away, Math.Max(0, OfflineMaxSeconds - offlineSeconds));
+            offlineSeconds += seconds;
+            offlinePaint += Math.Floor(OfflineRate * seconds);
         }
 
         void ShowOffline()
         {
             if (!offlinePanel) return;
-            offlinePanel.SetActive(offlinePaint > 0);
-            if (offlineText) offlineText.text = "자리 비운 사이 칠한 물감 +" + Fmt(offlinePaint);
+            offlinePanel.SetActive(windows.Length == 0 && offlinePaint > 0);
+            if (offlineText && windows.Length == 0) offlineText.text = "자리 비운 사이 칠한 물감 +" + Fmt(offlinePaint);
         }
 
         void ClaimOffline()
         {
-            if (offlinePaint <= 0) return;
+            if (offlinePaint <= 0 && offlineSeconds <= 0) return;
             double pay = offlinePaint;
-            offlinePaint = 0;
+            offlinePaint = offlineSeconds = 0;
             CreditPaint(pay);
             ShowOffline();
             Toast("오프라인 물감 +" + Fmt(pay));
@@ -85,7 +106,10 @@ namespace PaintWorkshop
                 money = money, earned = earned, offlinePaint = offlinePaint,
                 inspiration = inspiration, souls = souls, lifetimeSouls = lifetimeSouls,
                 pic = pic, best = best, brush = brush, rank = rank, runStars = runStars, bestStars = bestStars, soulLevels = soulLevels,
-                own = own, lvl = lvl, sound = sound,
+                own = own, lvl = lvl, sound = sound, speed = speed,
+                offlineSeconds = offlineSeconds, boosterStarted = boosterStarted,
+                researchLevels = researchLevels, missionProgress = missionProgress, lifetimeGoals = lifetimeGoals,
+                achievementTiers = achievementTiers, claimedStarGoals = claimedStarGoals, earnedStars = earnedStars,
                 savedAt = DateTimeOffset.UtcNow.ToUnixTimeSeconds()
             };
             PlayerPrefs.SetString(SaveKey, JsonUtility.ToJson(data));

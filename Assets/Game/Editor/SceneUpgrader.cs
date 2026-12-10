@@ -44,8 +44,8 @@ namespace PaintWorkshop.EditorTools
         {
             bool changed = false;
             var hud = game.progressFill.transform.parent.parent;
-            var panel = game.soundButton.transform.parent;
             var canvas = game.canvasScaler.transform;
+            var panel = canvas.Find("BottomPanel");
             SetUiStyle(game.font, panel.GetComponent<Image>().sprite);
 
             if (!game.bossFill)
@@ -131,25 +131,7 @@ namespace PaintWorkshop.EditorTools
                 changed = true;
             }
             changed |= ProgressionScene.AddMissing(game, panel, hud, canvas);
-            var title = game.titleText;
-            if (title && (title.horizontalOverflow != HorizontalWrapMode.Overflow ||
-                !title.resizeTextForBestFit || title.resizeTextMinSize != 24))
-            {
-                title.horizontalOverflow = HorizontalWrapMode.Overflow;
-                title.resizeTextForBestFit = true;
-                title.resizeTextMinSize = 24;
-                changed = true;
-            }
-            var combo = game.comboText;
-            if (combo && (combo.rectTransform.anchoredPosition != ComboPosition ||
-                combo.fontSize != ComboFontSize || combo.resizeTextMaxSize != ComboFontSize))
-            {
-                combo.rectTransform.anchoredPosition = ComboPosition;
-                combo.rectTransform.sizeDelta = new Vector2(420, 44);
-                combo.fontSize = ComboFontSize;
-                combo.resizeTextMaxSize = ComboFontSize;
-                changed = true;
-            }
+            changed |= WorkshopScene.AddMissing(game, panel, hud, canvas);
             if (changed) EditorUtility.SetDirty(game);
             return changed;
         }

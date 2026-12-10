@@ -40,7 +40,8 @@ namespace PaintWorkshop
         double inspiration, souls, lifetimeSouls;
         Action confirmAction;
 
-        double PaintMultiplier => balance.RankMultiplier(rank) * SoulMultiplier;
+        double PaintMultiplier => balance.RankMultiplier(rank) * SoulMultiplier * ResearchPaintMultiplier;
+        double ActivePaintMultiplier => PaintMultiplier * (BoosterAge < boosterDuration ? boosterMultiplier : 1);
         double SoulMultiplier => balance.SoulMultiplier(lifetimeSouls);
         double PendingSouls => balance.SoulsFor(inspiration);
         int RequiredPicture => balance.RankPicture(rank, pictures.Length);
@@ -63,7 +64,7 @@ namespace PaintWorkshop
                     var colors = tabButtons[i].colors;
                     colors.disabledColor = new Color(1f, .86f, .6f);
                     tabButtons[i].colors = colors;
-                    tabButtons[i].onClick.AddListener(() => DebugTab(index));
+                    tabButtons[i].onClick.AddListener(() => SelectTab(index));
                 }
             if (pictureRows != null)
                 for (int i = 0; i < Math.Min(pictureRows.Length, pictures.Length); i++)
@@ -108,6 +109,12 @@ namespace PaintWorkshop
         }
 
         public void DebugTab(int index)
+        {
+            if (windows.Length > 0 && index == 2) DebugOpenWindow("rank");
+            else SelectTab(index == 3 ? 2 : index);
+        }
+
+        void SelectTab(int index)
         {
             if (tabRoots == null || index < 0 || index >= tabRoots.Length) return;
             for (int i = 0; i < tabRoots.Length; i++)
@@ -157,7 +164,7 @@ namespace PaintWorkshop
         {
             if (!CanRank) return;
             OpenConfirm("랭크업", $"{RankNames[rank]} → {RankNames[rank + 1]}\n물감 획득 ×{balance.RankMultiplier(rank):0.##} → ×{balance.RankMultiplier(rank + 1):0.##}\n\n물감, 도구, 붓, 그림 해금·이번 회차 별, 영감 초기화",
-                () => { rank++; ResetRun(); });
+                () => { rank++; CountGoal(7); ResetRun(); });
         }
 
         public void DebugPrestige()
@@ -174,6 +181,8 @@ namespace PaintWorkshop
             confirmAction = action;
             confirmTitle.text = title;
             confirmBody.text = body;
+            EndStroke();
+            confirmPanel.transform.SetAsLastSibling();
             confirmPanel.SetActive(true);
         }
 
@@ -188,7 +197,7 @@ namespace PaintWorkshop
         void ResetRun()
         {
             money = balance.StartingPaint(soulLevels[0]);
-            inspiration = offlinePaint = 0;
+            inspiration = offlinePaint = offlineSeconds = 0;
             brush = pic = best = 0;
             Array.Clear(runStars, 0, runStars.Length);
             Array.Clear(own, 0, own.Length);
@@ -220,10 +229,15 @@ namespace PaintWorkshop
 
         void RefreshPictureRows()
         {
-            if (pictureRows == null || tabRoots == null || tabRoots.Length <= 1 || !tabRoots[1].activeSelf) return;
-            for (int i = 0; i < Math.Min(pictureRows.Length, pictures.Length); i++)
+            if (pictureRows != null && tabRoots != null && tabRoots.Length > 1 && tabRoots[1].activeSelf)
+                RefreshFieldRows(pictureRows);
+        }
+
+        void RefreshFieldRows(PictureRow[] rows)
+        {
+            for (int i = 0; i < Math.Min(rows.Length, pictures.Length); i++)
             {
-                var row = pictureRows[i];
+                var row = rows[i];
                 row.state.text = $"★ {bestStars[i]}   ·   " + (i == pic ? "칠하는 중" : UnlockLabel(i));
                 row.button.interactable = CanSelect(i);
             }
@@ -245,7 +259,9 @@ namespace PaintWorkshop
             }
             if (!rankStatus) return;
             rankStatus.text = $"{RankNames[rank]}   ·   물감 ×{balance.RankMultiplier(rank):0.##}\n" +
-                (rank == RankNames.Length - 1 ? "최고 랭크" : $"다음 랭크 · 이번 회차 그림 {RequiredPicture + 1} ★ 1개");
+                (rank == RankNames.Length - 1 ? "최고 랭크" : $"다음 {RankNames[rank + 1]} · 물감 ×{balance.RankMultiplier(rank + 1):0.##}\n이번 회차 그림 {RequiredPicture + 1} ★ 1개");
+            if (windows.Length > 0)
+                rankStatus.text = rank + 1 < RankNames.Length ? $"승급 조건 · 이번 회차 그림 {RequiredPicture + 1} ★ 1개" : "";
             rankUpButton.interactable = CanRank;
             rankUpLabel.text = rank < RankNames.Length - 1 ? "랭크업 → " + RankNames[rank + 1] : "랭크업";
             prestigeStatus.text = PrestigeOpen ? $"영감 {Fmt(inspiration)} → 예술혼 +{Fmt(PendingSouls)}" :

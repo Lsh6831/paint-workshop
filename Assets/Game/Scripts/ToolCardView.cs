@@ -8,7 +8,7 @@ namespace PaintWorkshop
     public class ToolCardView : MonoBehaviour
     {
         public Image icon;
-        public Text nameText, statsText, buyText, upgradeText, lockText;
+        public Text nameText, statsText, buyText, buyQuantity, upgradeText, lockText;
         public Button buyButton, upgradeButton;
         public GameObject lockOverlay;
     }

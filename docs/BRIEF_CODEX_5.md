@@ -1,0 +1,17 @@
+# Codex brief 5 — UI polish to match the original layout (see docs/UI_REFERENCE.md)
+
+D:/Unity/paint-workshop. NEVER launch Unity.exe. Compile only `& ./tools/Compile-Paint.ps1`. No commit. Same scene rules as before (idempotent SceneUpgrader/WorkshopScene + SceneBuilder; reposition existing objects, never duplicate; don't hand-edit Main.unity). Read docs/UI_REFERENCE.md first — it is the target.
+
+Current problems seen in Play at 1080×1920 (screenshot docs/screenshots/unity_play_v4.png):
+1. Side icon buttons (부스터/작업실/미션/갤러리) render ABOVE open windows and the dim. Windows + dim must be the top-most layer (after everything except toasts/confirm).
+2. 랭크 window tier tabs overflow (first tab "스케치" clipped). Make tabs fit (5 equal tabs, best-fit text).
+3. 미션 rows: left text clipped ("칠하기" cut), 받기 looks enabled when not complete → grey disabled style until complete, green when claimable, "완료" when claimed. Layout each row: title left (best-fit), reward pill, progress bar under, button right.
+4. Under the board add the original's divider: a full-width diagonal-stripe band (generate a stripe sprite in code: rainbow paint diagonal stripes on dark) with a centred orange tag "🖼 그림 1 · 해질녘 바다" (tap → field list). Then a row of 5 square slots (navy rounded, diamond pattern when empty): slot1 물감 폭탄, slot2 롤러 (icon + radial cooldown fill + key label), slots 3–5 locked (lock glyph, "랭크업 시 열림" toast on tap). ×1/×10/MAX pink pill sits at the board's bottom-right corner (like original), 초당 X pill moves to the bottom info bar.
+5. Lower list: purple header band with ▶ title of current tab ("도구"/"붓·연구"/"그림") + small filter icon buttons on the right; rows = navy rounded cards with thick dark outline + bottom shadow: square icon box left, name (white bold, outline), sub stats, right a BIG yellow button showing price on line 1 and level progress "Lv 3/10" on line 2, small black "×1" badge at its top-right; locked rows grey. Remove the separate small 구매/강화 pair: main yellow button = 구매(×N); 강화 as a second smaller blue button under/left is OK if needed, but keep the original's single-big-button feel (suggest: tap row → 구매, button = 강화? choose clearly and label).
+6. Bottom info bar above nav: pink ▲▼ buttons (scroll list up/down), 🖌 초당 물감 pill, and the 3 sub-tab icon buttons on the right (selected one yellow) — replace the current text tab bar.
+7. Nav bar: 5 big square-ish buttons with icon + small label, centre button larger circular gold with ring (공방). Use icon sprites from Assets/Game/Art/UI/ if present (names: nav_mission, nav_workshop, nav_studio, nav_rank, nav_shop, side_booster, side_piggy, side_gift, side_gallery .png); otherwise fall back to existing item sprites. Red notification dot on 미션 when claimable.
+8. Top bar: dark navy thin bar; rank emblem badge centred overlapping the bar/board edge; resource numbers bold with black outline. Global style: every Text gets Outline (black, 2px) or Shadow; buttons/panels get darker outline frame + 6px bottom shadow (child image). Palette from UI_REFERENCE.md.
+9. Board background: behind the canvas board add a simple generated "atelier" backdrop (warm wall gradient + window rectangles + floor strip) so the field area isn't flat black, like the original's scenery behind the arena.
+10. Keep everything inside 1080×1920, nothing overlapping; also check 1080×2400 (taller) still looks right (CanvasScaler match handled).
+
+Reply ≤8 lines Korean: what changed, compile result.

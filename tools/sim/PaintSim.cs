@@ -69,7 +69,7 @@ static class PaintSim
                         PaintBalance.Power(BasePower[i], UpgradePowerGrowth, level[i]) - 1));
             }
             if (bot == Bot.Active && (picture >= 2 || rank > 0 || lifetimeSouls > 0))
-                Consider(8, PaintBalance.Cost(20, 1.6, brush), 3 * Brush * .5 / DropHits);
+                Consider(8, PaintBalance.Cost(20, 1.6, brush), 6 * Brush * .5 / DropHits);
             if (choice < 0) return;
             money -= cost;
             if (choice < 4) own[choice]++;
@@ -190,7 +190,7 @@ static class PaintSim
                 PaintDrops();
                 if (bot == Bot.Active)
                 {
-                    taps += 3 * Step;
+                    taps += 6 * Step;
                     while (taps >= 1 && remaining > 0)
                     {
                         taps--;

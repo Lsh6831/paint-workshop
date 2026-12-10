@@ -25,6 +25,8 @@ namespace PaintWorkshop.EditorTools
         static DevTools()
         {
             EditorApplication.update += Poll;
+            // 에디터가 뒤에 있어도 Play가 멈추지 않게 (모바일 빌드에는 영향 없음)
+            if (!PlayerSettings.runInBackground) PlayerSettings.runInBackground = true;
             EditorApplication.delayCall += () =>
             {
                 if (!EditorPrefs.GetBool("PaintWorkshop.PortraitSet", false))
@@ -132,11 +134,9 @@ namespace PaintWorkshop.EditorTools
                 else if (cmd.StartsWith("speed")) UnityEngine.Object.FindAnyObjectByType<PaintGame>()?.speedButton.onClick.Invoke();
                 else if (cmd.StartsWith("shot:"))
                 {
-                    var game = PlayGame();
-                    EditorWindow.GetWindow(typeof(Editor).Assembly.GetType("UnityEditor.GameView")).Focus();
-                    game.StartCoroutine(CaptureAfterFrame(cmd.Substring(5)));
-                    captureHost = game;
-                    return;
+                    // 에디터가 뒤에 있으면 프레임이 안 그려져 코루틴 캡처가 멈춘다. 비동기 캡처 + 0.6초 대기.
+                    ScreenCapture.CaptureScreenshot(cmd.Substring(5));
+                    waitUntil = EditorApplication.timeSinceStartup + 0.6;
                 }
                 else if (cmd == "portrait") SetPortrait();
                 else if (cmd.StartsWith("menu:"))
@@ -149,6 +149,14 @@ namespace PaintWorkshop.EditorTools
                 {
                     if (!UnityEditor.SceneManagement.EditorSceneManager.SaveOpenScenes())
                         throw new InvalidOperationException("씬을 저장할 수 없습니다.");
+                }
+                else if (cmd.StartsWith("win:")) PlayGame().DebugOpenWindow(cmd.Substring(4));
+                else if (cmd == "closewin") PlayGame().DebugCloseWindow();
+                else if (cmd.StartsWith("stroke:"))
+                {
+                    var cells = Array.ConvertAll(cmd.Substring(7).Split(','), int.Parse);
+                    if (cells.Length != 4) throw new FormatException("stroke:r0,c0,r1,c1");
+                    PlayGame().DebugStroke(cells[0], cells[1], cells[2], cells[3]);
                 }
                 else if (cmd.StartsWith("tab:")) PlayGame().DebugTab(int.Parse(cmd.Substring(4)));
                 else if (cmd.StartsWith("unlock:")) PlayGame().DebugUnlock(int.Parse(cmd.Substring(7)));

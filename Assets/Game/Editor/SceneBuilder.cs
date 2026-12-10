@@ -66,6 +66,18 @@ namespace PaintWorkshop.EditorTools
             round = SpriteAt(Root + "/Art/round.png", 64, new Vector4(28, 28, 28, 28));
         }
 
+        internal static Sprite BrushCursorSprite()
+        {
+            const string name = "brush-soft";
+            string path = $"{Root}/Art/{name}.png";
+            var sprite = AssetDatabase.LoadAssetAtPath<Sprite>(path);
+            if (sprite) return sprite;
+            Tex(name, 64, (x, y) => 1 - Mathf.SmoothStep(0, 1,
+                Mathf.InverseLerp(9, 32, Vector2.Distance(new Vector2(x, y), new Vector2(32, 32)))));
+            AssetDatabase.ImportAsset(path, ImportAssetOptions.ForceSynchronousImport);
+            return SpriteAt(path, 64, Vector4.zero);
+        }
+
         static void Tex(string name, int size, System.Func<float, float, float> alpha)
         {
             string path = $"{Root}/Art/{name}.png";
@@ -75,6 +87,7 @@ namespace PaintWorkshop.EditorTools
                 for (int x = 0; x < size; x++)
                     t.SetPixel(x, y, new Color(1, 1, 1, alpha(x + .5f, y + .5f)));
             File.WriteAllBytes(path, t.EncodeToPNG());
+            Object.DestroyImmediate(t);
         }
 
         static Sprite SpriteAt(string path, float ppu, Vector4 border)
