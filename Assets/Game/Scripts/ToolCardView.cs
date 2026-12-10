@@ -1,0 +1,15 @@
+using System;
+using UnityEngine;
+using UnityEngine.UI;
+
+namespace PaintWorkshop
+{
+
+    public class ToolCardView : MonoBehaviour
+    {
+        public Image icon;
+        public Text nameText, statsText, buyText, upgradeText, lockText;
+        public Button buyButton, upgradeButton;
+        public GameObject lockOverlay;
+    }
+}

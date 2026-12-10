@@ -1,0 +1,760 @@
+using System;
+using System.Collections.Generic;
+using UnityEngine;
+using UnityEngine.EventSystems;
+using UnityEngine.UI;
+using Random = UnityEngine.Random;
+
+namespace PaintWorkshop
+{
+    /// <summary>
+    /// 물감 공방 게임 진행. 씬의 판·UI·이펙트 오브젝트는 Hierarchy에서 고치고,
+    /// 밸런스 숫자는 이 컴포넌트 인스펙터에서 고친다.
+    /// </summary>
+    public class PaintGame : MonoBehaviour
+    {
+        [Header("데이터")]
+        public PictureData[] pictures;
+        public ToolData[] tools;
+
+        [Header("씬 오브젝트")]
+        public Camera cam;
+        public CanvasScaler canvasScaler;
+        public Transform board;
+        public Tile[] tiles;
+        public Transform launcher;
+        public Transform dropRoot;
+        public Drop dropPrefab;
+        public Transform fxRoot;
+        public SpriteRenderer bucketFx;
+        public SpriteRenderer rollerFx;
+        public Sprite particleSprite;
+        public Sprite ringSprite;
+        public Font font;
+
+        [Header("판")]
+        public int cols = 12;
+        public int rows = 14;
+        public float cellSize = 0.64f;
+        public float fieldBottom = -1.75f;
+        public float dropSpeed = 6f;
+        [Tooltip("화면 위쪽 끝의 월드 y")]
+        public float screenTop = 9.6f;
+        [Tooltip("세로 화면에서 보이는 월드 너비")]
+        public float screenWidth = 10.8f;
+
+        [Header("밸런스")]
+        public double hpBase = 2;
+        public double hpGrowth = 1.75;
+        public double buyGrowth = 1.35;
+        public double upgradeGrowth = 1.6;
+        public double powerGrowth = 1.5;
+        public float bombCooldown = 10f;
+        public float rollerCooldown = 18f;
+        public float bombMultiplier = 6f;
+        public float rollerMultiplier = 4f;
+        public float starTimeBase = 35f;
+        public float starTimePerPicture = 8f;
+        public int exhibitionPictures = 5;
+
+        [Header("UI")]
+        public Text moneyText;
+        public Text titleText;
+        public Text percentText;
+        public Text timeText;
+        public Text comboText;
+        public Text hintText;
+        public Image progressFill;
+        public GameObject finishPanel;
+        public Text finishBonus;
+        public Image[] finishStars;
+        public ToolCardView[] cards;
+        public SkillButtonView bombButton;
+        public SkillButtonView rollerButton;
+        public Button speedButton, soundButton, brushButton, exhibitionButton;
+        public Text speedLabel, soundLabel, brushLabel, exhibitionLabel;
+        public Transform galleryRoot;
+
+        double money, earned, runEarned, bonus;
+        int fame, pic, best, runDone, brush, combo, stars;
+        int[] own, lvl;
+        float elapsed, finishTimer, clock, lastDone = -9f, stopTimer, lastStop, shake, lastTick, speed = 1f, uiTimer;
+        bool sound = true;
+        readonly float[] cd = new float[2];
+        readonly List<Drop> drops = new List<Drop>();
+
+        class Part { public SpriteRenderer sr; public Vector2 v; public float t, life, size; public bool ring; }
+        readonly List<Part> parts = new List<Part>();
+        class Floater { public TextMesh tm; public float t; }
+        readonly List<Floater> floaters = new List<Floater>();
+
+        bool bucketActive, bucketHit; int bucketCell; float bucketT; double bucketPow;
+        bool rollerActive; int rollerRow, rollerCol; float rollerT; double rollerPow;
+        AudioSource sfx;
+        AudioClip popClip, tickClip, boomClip, splashClip, chimeClip;
+
+        float Left => board.position.x - cols * cellSize / 2f;
+        float Right => board.position.x + cols * cellSize / 2f;
+        float Top => board.position.y + rows * cellSize / 2f;
+        double FameMul => 1 + 0.1 * fame;
+        double Power(int i) => tools[i].basePower * Math.Pow(powerGrowth, lvl[i]) * FameMul;
+        double BuyCost(int i) => Math.Ceiling(tools[i].baseCost * Math.Pow(buyGrowth, own[i]));
+        double UpCost(int i) => Math.Ceiling(tools[i].baseCost * 1.2 * Math.Pow(upgradeGrowth, lvl[i]));
+        double BrushPow => 2 * Math.Pow(1.5, brush) * FameMul;
+        double BrushCost => Math.Ceiling(20 * Math.Pow(1.6, brush));
+        double HpFor(int p) => Math.Ceiling(hpBase * Math.Pow(hpGrowth, p));
+        float StarTarget(int p) => starTimeBase + starTimePerPicture * p;
+        double ExhibitionGain => Math.Max(1, Math.Floor(Math.Sqrt(runEarned / 1500)));
+        PictureData Current => pictures[pic % pictures.Length];
+
+        double SumPow()
+        {
+            double s = BrushPow;
+            for (int i = 0; i < tools.Length; i++) s += own[i] * Power(i);
+            return s;
+        }
+
+        void Awake()
+        {
+            own = new int[tools.Length];
+            lvl = new int[tools.Length];
+            own[0] = 1;
+            Array.Sort(tiles, (a, b) => a.index.CompareTo(b.index));
+            sfx = gameObject.AddComponent<AudioSource>();
+            sfx.playOnAwake = false;
+            BuildClips();
+            Wire();
+            FitCamera();
+            LoadPicture();
+            SyncDrops();
+            RefreshUI();
+        }
+
+        void Wire()
+        {
+            for (int i = 0; i < cards.Length && i < tools.Length; i++)
+            {
+                int k = i;
+                cards[k].icon.sprite = tools[k].sprite;
+                cards[k].nameText.text = tools[k].displayName;
+                cards[k].buyButton.onClick.AddListener(() => Buy(k));
+                cards[k].upgradeButton.onClick.AddListener(() => Upgrade(k));
+            }
+            bombButton.button.onClick.AddListener(() => UseSkill(0));
+            rollerButton.button.onClick.AddListener(() => UseSkill(1));
+            speedButton.onClick.AddListener(() => { speed = speed > 1 ? 1 : 3; speedLabel.text = "속도 ×" + speed; });
+            soundButton.onClick.AddListener(() => { sound = !sound; soundLabel.text = sound ? "소리 켬" : "소리 끔"; });
+            brushButton.onClick.AddListener(() => { double c = BrushCost; if (money < c) return; money -= c; brush++; Play(chimeClip, 1.4f, .5f); RefreshUI(); });
+            exhibitionButton.onClick.AddListener(OpenExhibition);
+        }
+
+        void Buy(int i)
+        {
+            double c = BuyCost(i);
+            if (money < c || best < tools[i].unlockPicture) return;
+            money -= c; own[i]++; SyncDrops(); Play(chimeClip, 1.2f, .5f); RefreshUI();
+        }
+
+        void Upgrade(int i)
+        {
+            double c = UpCost(i);
+            if (money < c || own[i] == 0) return;
+            money -= c; lvl[i]++; Play(chimeClip, 1.6f, .5f); RefreshUI();
+        }
+
+        void OpenExhibition()
+        {
+            if (runDone < exhibitionPictures) return;
+            fame += (int)ExhibitionGain;
+            money = 0; runEarned = 0; brush = 0; pic = 0; best = 0; runDone = 0;
+            for (int i = 0; i < tools.Length; i++) { own[i] = i == 0 ? 1 : 0; lvl[i] = 0; }
+            cd[0] = cd[1] = 0;
+            SyncDrops(); LoadPicture(); Play(splashClip, 1f, .8f); RefreshUI();
+        }
+
+        // ---------- 그림 ----------
+        void LoadPicture()
+        {
+            var p = Current;
+            double hp = HpFor(pic);
+            for (int i = 0; i < tiles.Length; i++) tiles[i].Setup(p.ColorAt(i % cols, i / cols), hp);
+            elapsed = 0; finishTimer = 0;
+            if (finishPanel) finishPanel.SetActive(false);
+            foreach (var d in drops) ResetDrop(d);
+        }
+
+        Vector2 CellCenter(int i) => new Vector2(Left + (i % cols + .5f) * cellSize, Top - (i / cols + .5f) * cellSize);
+
+        int CellAt(Vector2 p)
+        {
+            int c = Mathf.FloorToInt((p.x - Left) / cellSize), r = Mathf.FloorToInt((Top - p.y) / cellSize);
+            return c < 0 || c >= cols || r < 0 || r >= rows ? -1 : r * cols + c;
+        }
+
+        bool Undone(int i) => i >= 0 && i < tiles.Length && !tiles[i].done;
+
+        int UndoneCount()
+        {
+            int n = 0;
+            foreach (var t in tiles) if (!t.done) n++;
+            return n;
+        }
+
+        void Damage(int i, double amount, Vector2 at)
+        {
+            if (!Undone(i)) return;
+            var t = tiles[i];
+            if (t.hp >= t.max)
+            {
+                var off = (at - CellCenter(i)) / cellSize;
+                t.hitOffset = new Vector2(Mathf.Clamp(off.x, -.5f, .5f), Mathf.Clamp(off.y, -.5f, .5f));
+            }
+            t.hp -= amount; t.pop = 1;
+            for (int k = 0; k < 2; k++) Spark(at, t.color, 2.2f, .06f);
+            if (clock - lastTick > .05f) { lastTick = clock; Play(tickClip, Random.Range(.9f, 1.25f), .25f); }
+            if (t.hp <= 0) Complete(i);
+        }
+
+        void Complete(int i)
+        {
+            var t = tiles[i];
+            t.done = true; t.hp = 0; t.pop = 1; t.flash = 1;
+            combo = clock - lastDone < 1.2f ? combo + 1 : 1;
+            lastDone = clock;
+            double pay = t.max * FameMul * (combo >= 10 ? 1.2 : 1);
+            money += pay; earned += pay; runEarned += pay;
+            var c = CellCenter(i);
+            for (int k = 0; k < 9; k++) Spark(c, t.color, 5f, .09f);
+            Ring(c, Color.Lerp(t.color, Color.white, .4f), false);
+            Float(c + Vector2.up * .1f, "+" + Fmt(pay));
+            if (clock - lastStop > .12f) { stopTimer = .035f; lastStop = clock; }
+            Play(popClip, 1f + Mathf.Min(combo, 20) * .05f, .7f);
+            if (UndoneCount() == 0) FinishPicture();
+        }
+
+        void FinishPicture()
+        {
+            float target = StarTarget(pic);
+            stars = elapsed <= target ? 3 : elapsed <= target * 2 ? 2 : 1;
+            double total = 0;
+            foreach (var t in tiles) total += t.max;
+            bonus = total * (1 + stars * .5) * FameMul;
+            money += bonus; earned += bonus; runEarned += bonus;
+            finishTimer = 2.2f; runDone++;
+            shake = .15f;
+            AddThumb(Current, stars);
+            for (int k = 0; k < 40; k++)
+                Spark(new Vector2(Random.Range(Left, Right), Random.Range(Top - rows * cellSize, Top)), k % 2 == 0 ? new Color(1f, .88f, .54f) : Color.white, 3f, .07f);
+            if (finishPanel) finishPanel.SetActive(true);
+            if (finishBonus) finishBonus.text = "완성 보너스 +" + Fmt(bonus);
+            Play(chimeClip, 1f, 1f);
+        }
+
+        void AddThumb(PictureData p, int starCount)
+        {
+            if (!galleryRoot) return;
+            var tex = new Texture2D(cols, rows) { filterMode = FilterMode.Point, wrapMode = TextureWrapMode.Clamp };
+            for (int r = 0; r < rows; r++)
+                for (int c = 0; c < cols; c++) tex.SetPixel(c, rows - 1 - r, p.ColorAt(c, r));
+            tex.Apply();
+            var go = new GameObject("Thumb " + p.title + " ★" + starCount, typeof(RectTransform), typeof(RawImage), typeof(LayoutElement));
+            go.transform.SetParent(galleryRoot, false);
+            go.GetComponent<RawImage>().texture = tex;
+            var le = go.GetComponent<LayoutElement>();
+            le.preferredWidth = 60; le.preferredHeight = 70;
+        }
+
+        // ---------- 물방울 ----------
+        void SyncDrops()
+        {
+            for (int i = 0; i < tools.Length; i++)
+            {
+                int have = 0;
+                foreach (var d in drops) if (d.tool == i) have++;
+                while (have < own[i])
+                {
+                    var d = Instantiate(dropPrefab, dropRoot);
+                    d.name = "Drop " + tools[i].displayName;
+                    d.tool = i;
+                    d.body.sprite = tools[i].sprite;
+                    d.transform.localScale = Vector3.one * tools[i].spriteSize;
+                    if (d.trail)
+                    {
+                        var c = tools[i].color;
+                        d.trail.startColor = new Color(c.r, c.g, c.b, .55f);
+                        d.trail.endColor = new Color(c.r, c.g, c.b, 0f);
+                    }
+                    drops.Add(d); ResetDrop(d); have++;
+                }
+                while (have > own[i])
+                {
+                    var d = drops.Find(x => x.tool == i);
+                    drops.Remove(d); Destroy(d.gameObject); have--;
+                }
+            }
+        }
+
+        void ResetDrop(Drop d)
+        {
+            var p = launcher ? (Vector2)launcher.position : new Vector2(0, fieldBottom + .3f);
+            d.transform.position = new Vector3(p.x + Random.Range(-1.5f, 1.5f), Mathf.Max(p.y, fieldBottom + .3f), 0);
+            float a = (90f + Random.Range(-60f, 60f)) * Mathf.Deg2Rad;
+            d.velocity = new Vector2(Mathf.Cos(a), Mathf.Sin(a)) * dropSpeed;
+            d.lastCell = -1;
+            if (d.trail) d.trail.Clear();
+        }
+
+        void Seek(Drop d)
+        {
+            if (tools[d.tool].kind != ToolKind.Seeker) return;
+            int n = UndoneCount();
+            if (n == 0) return;
+            int pickIndex = Random.Range(0, n);
+            for (int i = 0; i < tiles.Length; i++)
+            {
+                if (tiles[i].done) continue;
+                if (pickIndex-- == 0)
+                {
+                    d.velocity = (CellCenter(i) - (Vector2)d.transform.position).normalized * dropSpeed;
+                    return;
+                }
+            }
+        }
+
+        void HitBy(Drop d, int i)
+        {
+            double p = Power(d.tool);
+            Vector2 at = d.transform.position;
+            Damage(i, p, at);
+            if (tools[d.tool].kind != ToolKind.Blot) return;
+            int r0 = i / cols, c0 = i % cols;
+            for (int y = -1; y <= 1; y++)
+                for (int x = -1; x <= 1; x++)
+                {
+                    if (x == 0 && y == 0) continue;
+                    int r = r0 + y, c = c0 + x;
+                    if (r >= 0 && r < rows && c >= 0 && c < cols) Damage(r * cols + c, p * .5, at);
+                }
+        }
+
+        void Step(Drop d, float h)
+        {
+            bool pierce = tools[d.tool].kind == ToolKind.Pierce;
+            float rad = tools[d.tool].spriteSize * .3f;
+            Vector2 pos = d.transform.position;
+            var v = d.velocity;
+
+            float nx = pos.x + v.x * h;
+            if (nx < Left + rad) { nx = Left + rad; v.x = Mathf.Abs(v.x); d.velocity = v; Seek(d); v = d.velocity; }
+            else if (nx > Right - rad) { nx = Right - rad; v.x = -Mathf.Abs(v.x); d.velocity = v; Seek(d); v = d.velocity; }
+            int i = CellAt(new Vector2(nx + Mathf.Sign(v.x) * .1f, pos.y));
+            if (Undone(i))
+            {
+                if (pierce) { if (i != d.lastCell) { d.velocity = v; HitBy(d, i); d.lastCell = i; } }
+                else { d.velocity = v; HitBy(d, i); v.x = -v.x; nx = pos.x; }
+            }
+            else if (pierce) d.lastCell = -1;
+            pos.x = nx;
+
+            float ny = pos.y + v.y * h;
+            if (ny > Top - rad) { ny = Top - rad; v.y = -Mathf.Abs(v.y); d.velocity = v; Seek(d); v = d.velocity; }
+            else if (ny < fieldBottom + rad) { ny = fieldBottom + rad; v.y = Mathf.Abs(v.y); d.velocity = v; Seek(d); v = d.velocity; }
+            i = CellAt(new Vector2(pos.x, ny + Mathf.Sign(v.y) * .1f));
+            if (Undone(i))
+            {
+                if (pierce) { if (i != d.lastCell) { d.velocity = v; HitBy(d, i); d.lastCell = i; } }
+                else { d.velocity = v; HitBy(d, i); v.y = -v.y; ny = pos.y; }
+            }
+            pos.y = ny;
+
+            if (Mathf.Abs(v.y) < dropSpeed * .22f)
+            {
+                v.y = (v.y < 0 ? -1 : 1) * dropSpeed * .22f;
+                v = v.normalized * dropSpeed;
+            }
+            d.velocity = v;
+            d.transform.position = new Vector3(pos.x, pos.y, 0);
+        }
+
+        void PoseDrop(Drop d, float dt)
+        {
+            var v = d.velocity;
+            float z;
+            switch (tools[d.tool].kind)
+            {
+                case ToolKind.Drop: z = Mathf.Atan2(v.x, -v.y) * Mathf.Rad2Deg; break;
+                case ToolKind.Seeker: z = Mathf.Atan2(v.y, v.x) * Mathf.Rad2Deg - 225f; break;
+                case ToolKind.Blot: d.spin += dt * 240f; z = d.spin; break;
+                default: d.spin += dt * 480f; z = d.spin; break;
+            }
+            d.transform.rotation = Quaternion.Euler(0, 0, z);
+            float baseSize = tools[d.tool].spriteSize;
+            if (tools[d.tool].kind == ToolKind.Blot)
+            {
+                float w = 1 + Mathf.Sin(clock * 16f + d.spin * .01f) * .08f;
+                d.transform.localScale = new Vector3(baseSize * w, baseSize / w, 1);
+            }
+        }
+
+        // ---------- 스킬 ----------
+        void UseSkill(int k)
+        {
+            if (cd[k] > 0 || finishTimer > 0 || UndoneCount() == 0) return;
+            double pw = SumPow();
+            cd[k] = k == 0 ? bombCooldown : rollerCooldown;
+            if (k == 0)
+            {
+                int bestCell = -1; double bestScore = -1;
+                for (int i = 0; i < tiles.Length; i++)
+                {
+                    if (tiles[i].done) continue;
+                    int r0 = i / cols, c0 = i % cols; double s = 0;
+                    for (int j = 0; j < tiles.Length; j++)
+                    {
+                        if (tiles[j].done) continue;
+                        int dr = j / cols - r0, dc = j % cols - c0;
+                        if (dr * dr + dc * dc <= 5) s += Math.Min(tiles[j].hp, pw * bombMultiplier);
+                    }
+                    if (s > bestScore) { bestScore = s; bestCell = i; }
+                }
+                bucketActive = true; bucketHit = false; bucketT = 0; bucketCell = bestCell; bucketPow = pw * bombMultiplier;
+                if (bucketFx) bucketFx.gameObject.SetActive(true);
+                Play(tickClip, .5f, .6f);
+            }
+            else
+            {
+                int bestRow = 0; double bestScore = -1;
+                for (int r = 0; r < rows - 1; r++)
+                {
+                    double s = 0;
+                    for (int c = 0; c < cols; c++)
+                        for (int rr = r; rr <= r + 1; rr++) { var t = tiles[rr * cols + c]; if (!t.done) s += t.hp; }
+                    if (s > bestScore) { bestScore = s; bestRow = r; }
+                }
+                rollerActive = true; rollerT = 0; rollerRow = bestRow; rollerCol = -1; rollerPow = pw * rollerMultiplier;
+                if (rollerFx) rollerFx.gameObject.SetActive(true);
+                Play(splashClip, 1.2f, .6f);
+            }
+        }
+
+        void UpdateSkills(float dt)
+        {
+            if (bucketActive)
+            {
+                bucketT += dt;
+                const float dur = .38f;
+                Vector2 target = CellCenter(bucketCell);
+                float k = Mathf.Min(1, bucketT / dur);
+                if (bucketFx)
+                {
+                    bucketFx.transform.position = new Vector3(target.x, Mathf.Lerp(screenTop + 1.5f, target.y, k * k), 0);
+                    bucketFx.transform.rotation = Quaternion.Euler(0, 0, 180f + k * 160f);
+                }
+                if (!bucketHit && bucketT >= dur)
+                {
+                    bucketHit = true;
+                    int r0 = bucketCell / cols, c0 = bucketCell % cols;
+                    for (int r = 0; r < rows; r++)
+                        for (int c = 0; c < cols; c++)
+                        {
+                            int dr = r - r0, dc = c - c0;
+                            if (dr * dr + dc * dc <= 5) Damage(r * cols + c, bucketPow, target + new Vector2(dc, -dr) * .15f);
+                        }
+                    for (int n = 0; n < 44; n++) Spark(target, tiles[(bucketCell + n * 7) % tiles.Length].color, 9f, .13f);
+                    Ring(target, Color.white, true);
+                    shake = .3f; stopTimer = .07f;
+                    Play(boomClip, 1f, 1f); Play(splashClip, .8f, .8f);
+                }
+                if (bucketT > dur + .2f) { bucketActive = false; if (bucketFx) bucketFx.gameObject.SetActive(false); }
+            }
+            if (rollerActive)
+            {
+                rollerT += dt;
+                const float dur = .6f;
+                float x = Mathf.Lerp(Left - .8f, Right + .8f, Mathf.Min(1, rollerT / dur));
+                float y = Top - (rollerRow + 1) * cellSize;
+                if (rollerFx) rollerFx.transform.position = new Vector3(x, y, 0);
+                int col = Mathf.FloorToInt((x - Left) / cellSize);
+                while (rollerCol < col && rollerCol < cols - 1)
+                {
+                    rollerCol++;
+                    if (rollerCol < 0) continue;
+                    for (int rr = rollerRow; rr <= rollerRow + 1; rr++)
+                        Damage(rr * cols + rollerCol, rollerPow, CellCenter(rr * cols + rollerCol));
+                }
+                shake = Mathf.Max(shake, .06f);
+                if (rollerT > dur + .1f) { rollerActive = false; if (rollerFx) rollerFx.gameObject.SetActive(false); }
+            }
+        }
+
+        // ---------- 이펙트 ----------
+        Part GetPart()
+        {
+            foreach (var p in parts) if (!p.sr.gameObject.activeSelf) { p.sr.gameObject.SetActive(true); return p; }
+            if (parts.Count >= 400) return parts[Random.Range(0, parts.Count)];
+            var go = new GameObject("Spark", typeof(SpriteRenderer));
+            go.transform.SetParent(fxRoot, false);
+            var np = new Part { sr = go.GetComponent<SpriteRenderer>() };
+            np.sr.sortingOrder = 30;
+            parts.Add(np);
+            return np;
+        }
+
+        void Spark(Vector2 at, Color c, float spd, float size)
+        {
+            var p = GetPart();
+            float a = Random.value * Mathf.PI * 2, v = spd * Random.Range(.4f, 1.2f);
+            p.v = new Vector2(Mathf.Cos(a), Mathf.Sin(a)) * v + Vector2.up * spd * .3f;
+            p.t = 0; p.life = Random.Range(.5f, .8f); p.ring = false; p.size = size * Random.Range(1.2f, 2.8f);
+            p.sr.sprite = particleSprite; p.sr.color = c;
+            p.sr.transform.position = at;
+            p.sr.transform.localScale = Vector3.one * p.size;
+        }
+
+        void Ring(Vector2 at, Color c, bool big)
+        {
+            var p = GetPart();
+            p.v = Vector2.zero; p.t = 0; p.life = .35f; p.ring = true; p.size = big ? 1 : 0;
+            p.sr.sprite = ringSprite; p.sr.color = c;
+            p.sr.transform.position = at;
+        }
+
+        void Float(Vector2 at, string text)
+        {
+            Floater f = floaters.Find(x => !x.tm.gameObject.activeSelf);
+            if (f == null)
+            {
+                var go = new GameObject("Float", typeof(MeshRenderer), typeof(TextMesh));
+                go.transform.SetParent(fxRoot, false);
+                var tm = go.GetComponent<TextMesh>();
+                tm.font = font; tm.fontSize = 48; tm.characterSize = .045f; tm.anchor = TextAnchor.MiddleCenter;
+                var mr = go.GetComponent<MeshRenderer>();
+                if (font) mr.sharedMaterial = font.material;
+                mr.sortingOrder = 35;
+                f = new Floater { tm = tm };
+                floaters.Add(f);
+            }
+            f.tm.gameObject.SetActive(true);
+            f.tm.text = text; f.t = 0; f.tm.color = Color.white;
+            f.tm.transform.position = at;
+        }
+
+        void UpdateFx(float dt)
+        {
+            foreach (var p in parts)
+            {
+                if (!p.sr.gameObject.activeSelf) continue;
+                p.t += dt;
+                float k = p.t / p.life;
+                if (k >= 1) { p.sr.gameObject.SetActive(false); continue; }
+                var c = p.sr.color; c.a = 1 - k; p.sr.color = c;
+                if (p.ring)
+                {
+                    float s = p.size > 0 ? .5f + k * 3.6f : .15f + k * 1f;
+                    p.sr.transform.localScale = Vector3.one * s;
+                }
+                else
+                {
+                    p.v.y -= 16f * dt;
+                    p.sr.transform.position += (Vector3)(p.v * dt);
+                }
+            }
+            foreach (var f in floaters)
+            {
+                if (!f.tm.gameObject.activeSelf) continue;
+                f.t += dt;
+                if (f.t > .8f) { f.tm.gameObject.SetActive(false); continue; }
+                f.tm.transform.position += Vector3.up * dt;
+                var c = f.tm.color; c.a = 1 - f.t / .8f; f.tm.color = c;
+            }
+        }
+
+        // ---------- 소리 ----------
+        void BuildClips()
+        {
+            popClip = Tone("pop", 420, .12f, 0);
+            tickClip = Tone("tick", 1000, .04f, 1);
+            boomClip = Tone("boom", 110, .4f, 0);
+            splashClip = Tone("splash", 0, .45f, 2);
+            chimeClip = Tone("chime", 660, .25f, 1);
+        }
+
+        static AudioClip Tone(string name, float freq, float dur, int type)
+        {
+            const int rate = 44100;
+            int len = Mathf.Max(1, (int)(rate * dur));
+            var data = new float[len];
+            float ph = 0;
+            for (int i = 0; i < len; i++)
+            {
+                float t = (float)i / len;
+                ph += freq * Mathf.Lerp(1f, .55f, t) / rate;
+                float w = type == 0 ? Mathf.Sin(ph * Mathf.PI * 2)
+                        : type == 1 ? Mathf.PingPong(ph * 4f, 2f) - 1f
+                        : Random.value * 2f - 1f;
+                data[i] = w * (1 - t) * (1 - t) * .45f;
+            }
+            var clip = AudioClip.Create(name, len, 1, rate, false);
+            clip.SetData(data, 0);
+            return clip;
+        }
+
+        void Play(AudioClip clip, float pitch, float volume)
+        {
+            if (!sound || clip == null) return;
+            sfx.pitch = pitch;
+            sfx.PlayOneShot(clip, volume);
+        }
+
+        // ---------- 루프 ----------
+        void FitCamera()
+        {
+            if (!cam) return;
+            float tall = 9f / 16f;
+            bool narrow = cam.aspect <= tall;
+            cam.orthographicSize = narrow ? screenWidth / 2f / cam.aspect : screenWidth / 2f / tall;
+            if (canvasScaler) canvasScaler.matchWidthOrHeight = narrow ? 0 : 1;
+        }
+
+        void Update()
+        {
+            float dt = Mathf.Min(.05f, Time.deltaTime);
+            if (stopTimer > 0) { stopTimer -= dt; dt = 0; }
+            dt *= speed;
+            clock += dt;
+
+            FitCamera();
+            if (Input.GetMouseButtonDown(0) && (EventSystem.current == null || !EventSystem.current.IsPointerOverGameObject()) && cam)
+            {
+                Vector2 w = cam.ScreenToWorldPoint(Input.mousePosition);
+                int i = CellAt(w);
+                if (Undone(i) && finishTimer <= 0) { Damage(i, BrushPow, w); Ring(w, Color.white, false); }
+            }
+            if (Input.GetKeyDown(KeyCode.Alpha1)) UseSkill(0);
+            if (Input.GetKeyDown(KeyCode.Alpha2)) UseSkill(1);
+
+            if (finishTimer > 0)
+            {
+                finishTimer -= dt;
+                if (finishTimer <= 0) { pic++; best = Mathf.Max(best, pic); LoadPicture(); }
+            }
+            else elapsed += dt;
+
+            cd[0] = Mathf.Max(0, cd[0] - dt);
+            cd[1] = Mathf.Max(0, cd[1] - dt);
+
+            foreach (var d in drops)
+            {
+                int n = Mathf.Max(1, Mathf.CeilToInt(dropSpeed * dt / .12f));
+                for (int s = 0; s < n; s++) Step(d, dt / n);
+                PoseDrop(d, dt);
+            }
+            UpdateSkills(dt);
+            UpdateFx(dt);
+            foreach (var t in tiles)
+            {
+                if (t.pop > 0) t.pop = Mathf.Max(0, t.pop - dt * 5);
+                if (t.flash > 0) t.flash = Mathf.Max(0, t.flash - dt * 4);
+                t.Render(cellSize);
+            }
+            if (clock - lastDone > 1.2f) combo = 0;
+
+            if (cam)
+            {
+                float ortho = cam.orthographicSize;
+                var basePos = new Vector3(0, screenTop - ortho, -10);
+                cam.transform.position = basePos + (Vector3)(Random.insideUnitCircle * shake);
+            }
+            shake = Mathf.Max(0, shake - Time.deltaTime * 1.5f);
+
+            UpdateHud();
+            uiTimer -= Time.deltaTime;
+            if (uiTimer <= 0) { uiTimer = .15f; RefreshUI(); }
+        }
+
+        static string Clock(float s) => Mathf.FloorToInt(s / 60) + ":" + Mathf.FloorToInt(s % 60).ToString("00");
+
+        void UpdateHud()
+        {
+            int undone = UndoneCount();
+            float pct = 1f - (float)undone / tiles.Length;
+            if (moneyText) moneyText.text = Fmt(money);
+            if (titleText) titleText.text = $"{pic + 1}번째 그림 · {Current.title}";
+            if (progressFill) progressFill.fillAmount = pct;
+            if (percentText) percentText.text = Mathf.RoundToInt(pct * 100) + "% 칠함";
+            if (timeText)
+            {
+                float tg = StarTarget(pic);
+                string s = elapsed <= tg ? "★★★" : elapsed <= tg * 2 ? "★★" : "★";
+                timeText.text = $"{Clock(elapsed)}  ·  {s} 목표 {Clock(tg)}";
+                timeText.color = elapsed <= tg ? new Color(1f, .88f, .54f) : elapsed <= tg * 2 ? new Color(.8f, .75f, .84f) : new Color(1f, .56f, .56f);
+            }
+            if (comboText)
+            {
+                bool show = combo >= 3 && finishTimer <= 0;
+                if (comboText.gameObject.activeSelf != show) comboText.gameObject.SetActive(show);
+                if (show)
+                {
+                    comboText.text = "콤보 ×" + combo;
+                    comboText.color = combo >= 10 ? new Color(1f, .88f, .54f) : Color.white;
+                    comboText.transform.localScale = Vector3.one * (1 + Mathf.Max(0, .3f - (clock - lastDone)) * 1.5f);
+                }
+            }
+            if (hintText) hintText.gameObject.SetActive(clock < 6 && earned <= 0);
+            if (finishPanel && finishPanel.activeSelf && finishStars != null)
+            {
+                float since = 2.2f - finishTimer;
+                for (int s = 0; s < finishStars.Length; s++)
+                {
+                    bool on = s < stars;
+                    float popK = on ? 1 + Mathf.Max(0, .25f - Mathf.Abs(since - .35f - s * .18f)) * 2 : 1;
+                    finishStars[s].color = new Color(1, 1, 1, on ? 1 : .22f);
+                    finishStars[s].transform.localScale = Vector3.one * popK;
+                }
+            }
+        }
+
+        void RefreshUI()
+        {
+            for (int i = 0; i < cards.Length && i < tools.Length; i++)
+            {
+                var t = tools[i]; var c = cards[i];
+                bool locked = best < t.unlockPicture;
+                if (c.lockOverlay) c.lockOverlay.SetActive(locked);
+                if (c.lockText) c.lockText.text = $"{t.unlockPicture + 1}번째 그림에서 열림";
+                c.statsText.text = $"×{own[i]} · 위력 {Fmt(Power(i))}\n{t.description}";
+                double bc = BuyCost(i), uc = UpCost(i);
+                c.buyText.text = "구매 " + Fmt(bc);
+                c.upgradeText.text = "강화 " + Fmt(uc);
+                c.buyButton.interactable = !locked && money >= bc;
+                c.upgradeButton.interactable = !locked && own[i] > 0 && money >= uc;
+            }
+            SkillUI(bombButton, 0, bombCooldown, "5×5 범벅");
+            SkillUI(rollerButton, 1, rollerCooldown, "두 줄 밀기");
+            if (brushLabel) brushLabel.text = $"붓 강화 {Fmt(BrushCost)}  (터치 {Fmt(BrushPow)})";
+            if (brushButton) brushButton.interactable = money >= BrushCost;
+            if (exhibitionButton) exhibitionButton.interactable = runDone >= exhibitionPictures;
+            if (exhibitionLabel)
+                exhibitionLabel.text = runDone < exhibitionPictures
+                    ? $"전시회 ({runDone}/{exhibitionPictures}장)"
+                    : $"전시회 열기 · 명성 +{ExhibitionGain}" + (fame > 0 ? $" (현재 {fame})" : "");
+        }
+
+        void SkillUI(SkillButtonView v, int k, float max, string ready)
+        {
+            if (!v) return;
+            if (v.cooldown) v.cooldown.fillAmount = max > 0 ? cd[k] / max : 0;
+            if (v.sub) v.sub.text = cd[k] > 0 ? Mathf.CeilToInt(cd[k]) + "초" : ready;
+            v.button.interactable = cd[k] <= 0;
+        }
+
+        public static string Fmt(double n)
+        {
+            if (n < 1000) return Math.Floor(n).ToString();
+            string[] u = { "K", "M", "B", "T", "aa", "ab", "ac" };
+            int i = -1;
+            while (n >= 1000 && i < u.Length - 1) { n /= 1000; i++; }
+            return (n < 10 ? n.ToString("0.00") : n < 100 ? n.ToString("0.0") : Math.Floor(n).ToString()) + u[i];
+        }
+    }
+}

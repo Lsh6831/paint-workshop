@@ -1,0 +1,45 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 32eeba10606e2c14b971c38dc6636449, type: 3}
+  m_Name: 02_House
+  m_EditorClassIdentifier: Assembly-CSharp::PaintWorkshop.PictureData
+  title: "\uC791\uC740 \uC9D1"
+  palette:
+  - key: s
+    color: {r: 0.62352943, g: 0.84705883, b: 1, a: 1}
+  - key: r
+    color: {r: 0.8509804, g: 0.25882354, b: 0.23137255, a: 1}
+  - key: c
+    color: {r: 0.47843137, g: 0.49803922, b: 0.54901963, a: 1}
+  - key: y
+    color: {r: 1, g: 0.8392157, b: 0.41960785, a: 1}
+  - key: w
+    color: {r: 0.37254903, g: 0.72156864, b: 0.9098039, a: 1}
+  - key: d
+    color: {r: 0.5411765, g: 0.33333334, b: 0.19607843, a: 1}
+  - key: g
+    color: {r: 0.36078432, g: 0.7490196, b: 0.2901961, a: 1}
+  rows:
+  - ssssssssssss
+  - sssssrrsccss
+  - ssssrrrrccss
+  - sssrrrrrrsss
+  - ssrrrrrrrrss
+  - srrrrrrrrrrs
+  - ssyyyyyyyyss
+  - ssywwyywwyss
+  - ssywwyywwyss
+  - ssyyyyyyyyss
+  - ssyyyddyyyss
+  - ssyyyddyyyss
+  - gggggggggggg
+  - gggggggggggg

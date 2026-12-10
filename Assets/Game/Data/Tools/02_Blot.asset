@@ -1,0 +1,23 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 0e8e5d01a6513184dad32bde1119eec2, type: 3}
+  m_Name: 02_Blot
+  m_EditorClassIdentifier: Assembly-CSharp::PaintWorkshop.ToolData
+  displayName: "\uBC88\uC9D0"
+  description: "\uB9DE\uC740 \uCE78 \uC8FC\uBCC0 3\xD73"
+  kind: 1
+  baseCost: 150
+  basePower: 2
+  unlockPicture: 1
+  color: {r: 1, g: 0.43529412, b: 0.68235296, a: 1}
+  sprite: {fileID: 21300000, guid: 4671c0b93e4e3ad43a90d49046e266b7, type: 3}
+  spriteSize: 0.85
