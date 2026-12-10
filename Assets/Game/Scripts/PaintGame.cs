@@ -116,8 +116,11 @@ namespace PaintWorkshop
             return s;
         }
 
+        float cameraCenterY;
+
         void Awake()
         {
+            if (cam) cameraCenterY = cam.transform.position.y;
             runStars = new int[pictures.Length];
             bestStars = new int[pictures.Length];
             own = new int[tools.Length];
@@ -691,6 +694,13 @@ namespace PaintWorkshop
             float tall = 9f / 16f;
             bool narrow = cam.aspect <= tall;
             cam.orthographicSize = narrow ? screenWidth / 2f / cam.aspect : screenWidth / 2f / tall;
+            if (listTitle)
+            {
+                // Keep the world aligned with the top-anchored field controls on taller screens.
+                var position = cam.transform.position;
+                position.y = cameraCenterY + screenWidth / (2f * tall) - cam.orthographicSize;
+                cam.transform.position = position;
+            }
             if (canvasScaler) canvasScaler.matchWidthOrHeight = narrow ? 0 : 1;
         }
 
@@ -825,10 +835,19 @@ namespace PaintWorkshop
                 int buys = Quote(i, false, out double bc), upgrades = Quote(i, true, out double uc);
                 c.buyText.text = (bulkMode != 0 && !c.buyQuantity ? $"구매 ×{buys} " : "구매 ") + Fmt(bc);
                 if (c.buyQuantity) c.buyQuantity.text = "×" + Math.Max(1, buys);
+                if (c.buyLevel)
+                {
+                    c.buyLevel.text = next > 0 ? $"Lv {lvl[i]}/{next}" : $"Lv {lvl[i]}";
+                    c.buyButton.targetGraphic.color = locked ? LockedGray : SelectedGold;
+                    c.icon.color = locked ? new Color(.42f, .44f, .49f) : Color.white;
+                    c.nameText.color = locked ? new Color(.72f, .74f, .79f) : Color.white;
+                    c.upgradeButton.gameObject.SetActive(!locked);
+                }
                 c.upgradeText.text = (bulkMode == 0 ? "강화 " : $"강화 ×{upgrades} ") + Fmt(uc);
                 c.buyButton.interactable = !locked && buys > 0;
                 c.upgradeButton.interactable = !locked && own[i] > 0 && upgrades > 0;
             }
+            LayoutVisibleTools();
             if (bulkLabel) bulkLabel.text = bulkMode == 0 ? "×1" : bulkMode == 1 ? "×10" : "MAX";
             SkillUI(bombButton, 0, SkillCooldown(0), "5×5 범벅");
             SkillUI(rollerButton, 1, SkillCooldown(1), "두 줄 밀기");
@@ -844,8 +863,12 @@ namespace PaintWorkshop
         {
             if (!v) return;
             if (v.cooldown) v.cooldown.fillAmount = max > 0 ? cd[k] / max : 0;
-            if (v.sub) v.sub.text = cd[k] > 0 ? Mathf.CeilToInt(cd[k]) + "초" : ready;
-            if (pic + 1 < balance.skillStart && v.sub) v.sub.text = $"{balance.skillStart}번째 그림부터";
+            if (v.sub)
+            {
+                string state = cd[k] > 0 ? Mathf.CeilToInt(cd[k]) + "초" : ready;
+                if (pic + 1 < balance.skillStart) state = $"그림 {balance.skillStart}";
+                v.sub.text = string.IsNullOrEmpty(v.key) ? state : $"[{v.key}] {state}";
+            }
             v.button.interactable = pic + 1 >= balance.skillStart && cd[k] <= 0 && finishTimer <= 0
                 && !(k == 0 ? bucketActive : rollerActive);
         }

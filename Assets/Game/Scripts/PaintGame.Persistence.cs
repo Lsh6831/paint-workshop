@@ -23,7 +23,7 @@ namespace PaintWorkshop
             public double offlineSeconds;
             public float speed = 1;
             public int[] researchLevels, missionProgress, lifetimeGoals, achievementTiers;
-            public int claimedStarGoals, earnedStars;
+            public int claimedStarGoals, earnedStars, completedMissions;
             public int[] runStars, bestStars, soulLevels;
         }
 
@@ -53,6 +53,7 @@ namespace PaintWorkshop
             RestoreCounters(data.lifetimeGoals, lifetimeGoals);
             RestoreCounters(data.achievementTiers, achievementTiers);
             claimedStarGoals = data.claimedStarGoals;
+            completedMissions = data.completedMissions;
             earnedStars = data.earnedStars;
             if (earnedStars == 0) foreach (int count in bestStars) earnedStars += count;
             boosterStarted = data.boosterStarted;
@@ -110,6 +111,7 @@ namespace PaintWorkshop
                 offlineSeconds = offlineSeconds, boosterStarted = boosterStarted,
                 researchLevels = researchLevels, missionProgress = missionProgress, lifetimeGoals = lifetimeGoals,
                 achievementTiers = achievementTiers, claimedStarGoals = claimedStarGoals, earnedStars = earnedStars,
+                completedMissions = completedMissions,
                 savedAt = DateTimeOffset.UtcNow.ToUnixTimeSeconds()
             };
             PlayerPrefs.SetString(SaveKey, JsonUtility.ToJson(data));

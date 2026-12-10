@@ -9,6 +9,7 @@ namespace PaintWorkshop
     {
         public Image icon;
         public Text nameText, statsText, buyText, buyQuantity, upgradeText, lockText;
+        public Text buyLevel;
         public Button buyButton, upgradeButton;
         public GameObject lockOverlay;
     }

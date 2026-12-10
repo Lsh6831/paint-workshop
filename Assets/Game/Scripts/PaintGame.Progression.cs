@@ -89,6 +89,7 @@ namespace PaintWorkshop
             if (confirmNo) confirmNo.onClick.AddListener(() => CloseConfirm(false));
             if (confirmPanel) confirmPanel.SetActive(false);
             DebugTab(0);
+            WireList();
         }
 
         Texture2D MakePreview(PictureData picture)
@@ -121,8 +122,15 @@ namespace PaintWorkshop
             {
                 if (i != index) tabRoots[i].SetActive(false);
                 tabButtons[i].interactable = i != index;
+                if (listTitle) tabButtons[i].targetGraphic.color = i == index ? SelectedGold : ListBlue;
             }
             tabRoots[index].SetActive(true);
+            if (listTitle)
+            {
+                activeListTab = index;
+                listTitle.text = "▶ " + ListTitles[index];
+                foreach (var filter in listFilters) filter.gameObject.SetActive(index == 0);
+            }
             RefreshPictureRows();
         }
 

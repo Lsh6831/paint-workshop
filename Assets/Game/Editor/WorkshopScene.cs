@@ -25,15 +25,28 @@ namespace PaintWorkshop.EditorTools
 
         internal static bool AddMissing(PaintGame game, Transform panel, Transform hud, Transform canvas)
         {
-            if (HasLayout(game)) return false;
+            bool existing = HasLayout(game);
+            if (existing && game.listTitle) return false;
             var rounded = panel.GetComponent<Image>().sprite;
             var fillSprite = game.progressFill.sprite;
             BuildBrush(game);
             var strip = Box(canvas, "FieldControls", 0, 1064, 1080, 128, Navy, rounded, true);
             var nav = Box(canvas, "Navigation", 0, 1796, 1080, 124, Navy, rounded, true);
-            LayoutPanel(game, panel, canvas, strip, rounded);
-            LayoutHud(game, hud, canvas, strip, rounded);
+            if (!existing)
+            {
+                LayoutPanel(game, panel, canvas, strip, rounded);
+                LayoutHud(game, hud, canvas, strip, rounded);
 
+                BuildWindows(game, hud, canvas, strip, nav, rounded, fillSprite);
+            }
+            Polish(game, panel, hud, canvas, strip, nav, rounded);
+            game.confirmPanel.transform.SetAsLastSibling();
+            return true;
+        }
+
+        static void BuildWindows(PaintGame game, Transform hud, Transform canvas, Transform strip,
+            Transform nav, Sprite rounded, Sprite fillSprite)
+        {
             game.windows = new PaintGame.WindowFrame[Titles.Length];
             var bodies = new RectTransform[Titles.Length];
             for (int i = 0; i < Titles.Length; i++)
@@ -63,8 +76,6 @@ namespace PaintWorkshop.EditorTools
             game.fieldRows = BuildPictures(game, bodies[6], false);
             game.galleryRows = BuildPictures(game, bodies[4], true);
             BuildLinks(game, hud, canvas, strip, nav, rounded);
-            game.confirmPanel.transform.SetAsLastSibling();
-            return true;
         }
 
         static bool HasLayout(PaintGame game)
@@ -490,6 +501,343 @@ namespace PaintWorkshop.EditorTools
         {
             button.targetGraphic.color = Gold;
             label.color = DarkInk;
+        }
+
+        static readonly Color Accent = new Color(.482f, .247f, .769f);
+        static readonly Color Surface = new Color(.133f, .212f, .353f);
+        static readonly Color Yellow = new Color(1f, .784f, .239f);
+        static readonly Color Rose = new Color(1f, .373f, .635f);
+        static Sprite Art(string name) => AssetDatabase.LoadAssetAtPath<Sprite>("Assets/Game/Art/" + name + ".png");
+
+        static void Polish(PaintGame game, Transform panel, Transform hud, Transform canvas, Transform strip,
+            Transform nav, Sprite rounded)
+        {
+            BuildAtelier(game);
+            Place(strip, canvas, 0, 1081, 1080, 167);
+            Place(nav, canvas, 0, 1788, 1080, 132);
+            Bottom((RectTransform)nav, 0);
+            nav.GetComponent<Image>().color = Accent;
+            Stretch(Place(panel, canvas, 0, 1248, 1080, 462), 1248, 210);
+            var info = Box(canvas, "ListInfo", 0, 1710, 1080, 78, Navy, null, true);
+            Bottom(info, 132);
+            PolishField(game, canvas, strip, rounded);
+            PolishList(game, panel, info, rounded);
+            PolishNavigation(game, nav);
+            PolishHud(game, hud);
+
+            var rankFrame = (RectTransform)game.rankTabs[0].transform.parent.parent;
+            rankFrame.anchorMin = rankFrame.anchorMax = rankFrame.pivot = new Vector2(.5f, 0);
+            rankFrame.anchoredPosition = new Vector2(0, 20);
+            rankFrame.sizeDelta = new Vector2(996, 1140);
+            rankFrame.Find("Ribbon").GetComponent<Image>().color = new Color(.18f, .44f, .75f);
+            for (int i = 0; i < game.rankTabs.Length; i++)
+            {
+                float width = 940f / game.rankTabs.Length;
+                var tab = game.rankTabs[i];
+                RefitButton(tab, tab.transform.parent, 8 + width * i, 6, width - 8, 74);
+                Fit(tab.GetComponentInChildren<Text>(true), 32);
+            }
+            foreach (var rows in new[] { game.missions, game.achievements, game.starGoals })
+                foreach (var row in rows)
+                {
+                    var card = row.label.transform.parent;
+                    card.GetComponent<Image>().color = Surface;
+                    Place(row.label.transform, card, 22, 8, 474, 52);
+                    Fit(row.label, 34);
+                    var pill = Box(card, "RewardPill", 506, 12, 212, 42, Navy, rounded);
+                    Place(row.reward.transform, pill, 5, 0, 202, 42);
+                    Fit(row.reward, 28);
+                    Place(row.fill.transform.parent, card, 22, 75, 696, 24);
+                    row.claim.transition = Selectable.Transition.None;
+                }
+
+            game.finishPanel.transform.SetAsLastSibling();
+            foreach (var window in game.windows) window.root.transform.SetAsLastSibling();
+            Place(game.toastText.transform, canvas, 150, 174, 780, 54).SetAsLastSibling();
+            Fit(game.toastText, 36);
+            var dialog = (RectTransform)game.confirmPanel.transform.Find("Dialog");
+            if (dialog) Paint(dialog, Surface, rounded, true);
+            StyleCanvas(canvas);
+        }
+
+        static void Bottom(RectTransform rect, float inset)
+        {
+            rect.anchorMin = rect.anchorMax = rect.pivot = Vector2.zero;
+            rect.anchoredPosition = new Vector2(0, inset);
+        }
+
+        static void Stretch(RectTransform rect, float top, float bottom)
+        {
+            float x = rect.anchoredPosition.x;
+            float width = rect.sizeDelta.x;
+            rect.anchorMin = Vector2.zero;
+            rect.anchorMax = Vector2.up;
+            rect.offsetMin = new Vector2(x, bottom);
+            rect.offsetMax = new Vector2(x + width, -top);
+        }
+
+        static void PolishField(PaintGame game, Transform canvas, Transform strip, Sprite rounded)
+        {
+            var stripe = Box(strip, "PaintStripes", 0, 0, 1080, 44, Color.white, StripeSprite());
+            stripe.SetAsFirstSibling();
+            var field = strip.Find("FieldButton").GetComponent<Button>();
+            RefitButton(field, strip, 295, 0, 490, 44);
+            field.targetGraphic.color = new Color(.84f, .34f, .08f);
+            Place(game.titleText.transform, field.transform, 44, 0, 430, 44);
+            Fit(game.titleText, 30);
+            Paint(Node(field.transform, "PictureIcon", 14, 7, 30, 30), Color.white, Item("palette"), false).preserveAspect = true;
+            RefitButton(game.bulkButton, canvas, 949, 1007, 122, 55);
+            game.bulkButton.targetGraphic.color = Rose;
+            Fit(game.bulkLabel, 30);
+            var skills = new[] { game.bombButton, game.rollerButton };
+            for (int i = 0; i < skills.Length; i++)
+            {
+                var skill = skills[i];
+                LayoutSkill(skill, strip, 228 + 134 * i);
+                Place(skill.transform, strip, 228 + 134 * i, 51, 108, 108);
+                skill.button.targetGraphic.color = Surface;
+                Place(skill.transform.Find("Icon"), skill.transform, 28, 5, 52, 52);
+                Place(skill.cooldown.transform, skill.transform, 28, 5, 52, 52).SetSiblingIndex(1);
+                Place(skill.label.transform, skill.transform, 2, 56, 104, 23);
+                Place(skill.sub.transform, skill.transform, 2, 80, 104, 23);
+                skill.key = (i + 1).ToString();
+            }
+            game.lockedSlots = new Button[3];
+            for (int i = 0; i < game.lockedSlots.Length; i++)
+            {
+                var slot = Action(strip, "LockedSlot" + i, 496 + 134 * i, 51, 108, 108, "", out _, Surface);
+                Box(slot.transform, "Diamonds", 8, 8, 92, 92, Color.white, DiamondSprite());
+                Box(slot.transform, "Lock", 33, 33, 42, 42, Color.white, LockSprite());
+                game.lockedSlots[i] = slot;
+            }
+        }
+
+        static void PolishList(PaintGame game, Transform panel, Transform info, Sprite rounded)
+        {
+            var header = Box(panel, "ListHeader", 0, 0, 1080, 62, Accent, null, true);
+            game.listTitle = Label(header, "Title", 22, 0, 650, 62, "▶ 도구", 37, TextAnchor.MiddleLeft);
+            game.listFilters = new[]
+            {
+                Action(header, "AllTools", 911, 7, 70, 46, "▦", out _, Surface),
+                Action(header, "UnlockedTools", 992, 7, 70, 46, "✓", out _, Surface)
+            };
+            game.listUp = Action(info, "Up", 12, 8, 70, 58, "▲", out _, Rose);
+            game.listDown = Action(info, "Down", 92, 8, 70, 58, "▼", out _, Rose);
+            var rate = Box(info, "Rate", 179, 8, 460, 58, Surface, rounded);
+            Paint(Node(rate, "Icon", 14, 8, 42, 42), Color.white, Item("pipette"), false).preserveAspect = true;
+            Place(game.dpsText.transform, rate, 62, 0, 384, 58);
+            Fit(game.dpsText, 30);
+
+            var tabIcons = new[] { "drop", "palette", "pipette" };
+            var tabX = new[] { 678, 946, 812 };
+            game.listScrolls = new ScrollRect[game.tabRoots.Length];
+            for (int i = 0; i < game.tabRoots.Length; i++)
+            {
+                var tab = game.tabButtons[i];
+                RefitButton(tab, info, tabX[i], 7, 120, 62);
+                PlaceIcon(tab, Item(tabIcons[i]), 120, 62, 28, 18);
+                tab.transition = Selectable.Transition.None;
+                var root = game.tabRoots[i].transform;
+                Stretch(Place(root, panel, 0, 67, 1080, 389), 67, 5);
+                if (i == 2)
+                {
+                    var content = List(root, "ResearchList", 12, 0, 1056, 389, 490);
+                    RefitButton(game.brushButton, content, 12, 8, 1032, 104);
+                    for (int j = 0; j < game.researchButtons.Length; j++)
+                        RefitButton(game.researchButtons[j], content, 12, 128 + 114 * j, 1032, 100);
+                }
+                var scroll = root.GetComponentInChildren<ScrollRect>(true);
+                game.listScrolls[i] = scroll;
+                Stretch((RectTransform)scroll.transform, 0, 0);
+            }
+
+            var tools = game.listScrolls[0].content;
+            tools.sizeDelta = new Vector2(tools.sizeDelta.x, game.cards.Length * PaintGame.ToolRowStride + 12);
+            for (int i = 0; i < game.cards.Length; i++)
+            {
+                var row = game.cards[i];
+                Place(row.transform, tools, 6, 6 + i * PaintGame.ToolRowStride, 1044, 130);
+                row.GetComponent<Image>().color = Surface;
+                var icon = Box(row.transform, "IconBox", 12, 12, 104, 104, Navy, rounded);
+                Place(row.icon.transform, icon, 9, 9, 86, 86);
+                Place(row.nameText.transform, row.transform, 132, 8, 540, 46);
+                Place(row.statsText.transform, row.transform, 132, 56, 338, 66);
+                Fit(row.nameText, 34);
+                Fit(row.statsText, 24);
+                RefitButton(row.buyButton, row.transform, 692, 13, 333, 104);
+                row.buyButton.transition = Selectable.Transition.None;
+                row.buyText.color = Color.white;
+                Place(row.buyText.transform, row.buyButton.transform, 10, 3, 239, 60);
+                Fit(row.buyText, 37);
+                row.buyLevel = Label(row.buyButton.transform, "Level", 14, 60, 305, 35, "", 26);
+                Place(row.buyQuantity.transform.parent, row.buyButton.transform, 251, 5, 76, 39);
+                Place(row.buyQuantity.transform, row.buyQuantity.transform.parent, 0, 0, 76, 39);
+                row.buyQuantity.transform.parent.GetComponent<Image>().color = new Color(.065f, .05f, .08f);
+                RefitButton(row.upgradeButton, row.transform, 475, 71, 197, 46);
+                row.upgradeButton.targetGraphic.color = new Color(.17f, .39f, .72f);
+                row.upgradeText.color = Color.white;
+                Fit(row.upgradeText, 23);
+                Place(row.lockOverlay.transform, row.transform, 123, 53, 554, 64);
+                row.lockOverlay.GetComponent<Image>().color = new Color(.23f, .25f, .30f);
+                Place(row.lockText.transform, row.lockOverlay.transform, 9, 0, 536, 64);
+                row.lockText.alignment = TextAnchor.MiddleLeft;
+                Fit(row.lockText, 27);
+                row.lockOverlay.transform.SetAsLastSibling();
+            }
+        }
+
+        static Sprite UiIcon(string name, string fallback)
+        {
+            var sprite = AssetDatabase.LoadAssetAtPath<Sprite>("Assets/Game/Art/UI/" + name + ".png");
+            return sprite ? sprite : Item(fallback);
+        }
+
+        static void PlaceIcon(Button button, Sprite sprite, int width, int height, int size, int fontSize)
+        {
+            Paint(Node(button.transform, "Icon", (width - size) / 2, 5, size, size), Color.white, sprite, false).preserveAspect = true;
+            var label = button.GetComponentInChildren<Text>(true);
+            Place(label.transform, button.transform, 3, size + 5, width - 6, height - size - 7);
+            Fit(label, fontSize);
+        }
+
+        static void PolishNavigation(PaintGame game, Transform nav)
+        {
+            var names = new[] { "nav_mission", "nav_studio", "nav_workshop", "nav_rank", "nav_shop" };
+            var fallback = new[] { "star", "paint", "palette", "blot", "bucket" };
+            var labels = new[] { "미션", "작업실", "공방", "랭크", "상점" };
+            var colors = new[] { new Color(.18f, .53f, .28f), Surface, Yellow, Accent, Surface };
+            for (int i = 0; i < names.Length; i++)
+            {
+                var button = game.windowLinks[i + 6];
+                bool center = i == 2;
+                int size = center ? 124 : 110;
+                RefitButton(button, nav, 108 + i * 216 - size / 2, center ? 0 : 11, size, size);
+                button.GetComponentInChildren<Text>(true).text = labels[i];
+                button.GetComponentInChildren<Text>(true).color = Color.white;
+                button.targetGraphic.color = colors[i];
+                if (center)
+                {
+                    var image = (Image)button.targetGraphic;
+                    image.sprite = Art("circle");
+                    image.type = Image.Type.Simple;
+                    Box(button.transform, "Ring", 0, 0, size, size, new Color(.65f, .35f, .07f), Art("ring")).SetAsFirstSibling();
+                }
+                PlaceIcon(button, UiIcon(names[i], fallback[i]), size, size, center ? 63 : 56, 25);
+            }
+            var red = new Color(1f, .18f, .23f);
+            game.navMissionDot = Box(game.windowLinks[6].transform, "Claimable", 86, 4, 21, 21, red, Art("circle")).gameObject;
+            var sideCanvas = game.boosterButton.transform.parent;
+            var buttons = new[] { game.boosterButton, game.windowLinks[2], game.windowLinks[3], game.windowLinks[4] };
+            var sides = new[] { "side_booster", "side_piggy", "nav_mission", "side_gallery" };
+            var sideFallback = new[] { "paint", "palette", "star", "pipette" };
+            for (int i = 0; i < buttons.Length; i++)
+            {
+                RefitButton(buttons[i], sideCanvas, i < 2 ? 9 : 956, 356 + 129 * (i % 2), 115, 115);
+                PlaceIcon(buttons[i], UiIcon(sides[i], sideFallback[i]), 115, 115, 48, 25);
+            }
+            Paint(Place(game.missionDot.transform, buttons[2].transform, 88, 4, 21, 21), red, Art("circle"), false)
+                .transform.SetAsLastSibling();
+            game.navMissionDot.SetActive(false);
+        }
+
+        static void PolishHud(PaintGame game, Transform hud)
+        {
+            Box(hud, "ResourceBar", 0, 0, 1080, 78, Navy, null, true).SetAsFirstSibling();
+            Place(game.inspirationText.transform, hud, 311, 13, 175, 56);
+            Place(game.moneyText.transform, hud, 76, 13, 183, 56);
+            Place(game.soulHud.transform, hud, 791, 13, 190, 56);
+            RefitButton(game.windowLinks[1], hud, 990, 11, 66, 56);
+            var rank = game.windowLinks[0];
+            RefitButton(rank, hud, 463, 67, 154, 63);
+            rank.targetGraphic.color = Accent;
+            Place(game.rankBadge.transform, rank.transform, 5, 27, 144, 36);
+            Fit(game.rankBadge, 25);
+            Paint(Node(rank.transform, "Emblem", 48, -23, 58, 58), Color.white, Item("palette"), false).preserveAspect = true;
+            Place(game.progressFill.transform.parent, hud, 24, 91, 411, 15);
+            Place(game.bossFill.transform.parent, hud, 24, 113, 411, 6);
+            Place(game.percentText.transform, hud, 24, 121, 411, 26);
+            Place(game.timeText.transform, hud, 645, 99, 411, 37);
+        }
+
+        static Sprite StripeSprite()
+        {
+            var colors = new[]
+            {
+                new Color(.85f, .22f, .34f), new Color(.95f, .52f, .16f), Yellow,
+                new Color(.25f, .74f, .45f), new Color(.25f, .56f, .85f), Accent
+            };
+            return GeneratedUiSprite("ui-paint-stripes", 540, 22, (x, y) =>
+            {
+                int diagonal = x + y;
+                return diagonal % 18 < 10 && y > 1 && y < 20 ? colors[diagonal / 18 % colors.Length] : Navy;
+            });
+        }
+
+        static Sprite DiamondSprite() => GeneratedUiSprite("ui-slot-diamonds", 64, 64, (x, y) =>
+        {
+            int distance = Mathf.Abs(x % 16 - 8) + Mathf.Abs(y % 16 - 8);
+            return distance >= 5 && distance <= 6 ? new Color(.32f, .43f, .63f, .55f) : Color.clear;
+        });
+
+        static Sprite LockSprite() => GeneratedUiSprite("ui-slot-lock", 32, 32, (x, y) =>
+        {
+            bool body = x >= 4 && x <= 27 && y >= 3 && y <= 17;
+            bool keyhole = x >= 14 && x <= 17 && y >= 8 && y <= 13;
+            float radius = Vector2.Distance(new Vector2(x, y), new Vector2(15.5f, 20));
+            bool shackle = (y >= 20 && radius >= 6 && radius <= 10) ||
+                (y >= 17 && y < 20 && (x >= 6 && x <= 9 || x >= 22 && x <= 25));
+            return (body && !keyhole) || shackle ? new Color(.81f, .87f, .97f) : Color.clear;
+        });
+
+        static void BuildAtelier(PaintGame game)
+        {
+            var wall = new Color(.43f, .27f, .24f);
+            var window = new Color(.48f, .62f, .66f);
+            var sprite = GeneratedUiSprite("ui-atelier", 360, 400, (x, y) =>
+            {
+                if (y < 46)
+                    return (y + x / 18) % 14 < 2 ? new Color(.31f, .18f, .15f) : new Color(.42f, .26f, .21f);
+                if (y < 54) return new Color(.32f, .19f, .16f);
+                int pane = x < 180 ? x - 9 : 350 - x;
+                if (pane >= 0 && pane < 42 && y >= 205 && y < 330)
+                {
+                    if (pane < 4 || pane > 37 || Mathf.Abs(pane - 20) <= 1 ||
+                        y < 210 || y > 325 || Mathf.Abs(y - 266) <= 2) return wall;
+                    return Color.Lerp(window, new Color(.84f, .78f, .58f), (330 - y) / 125f);
+                }
+                return Color.Lerp(wall, new Color(.69f, .51f, .39f), (y - 54) / 346f);
+            });
+            var world = game.board.parent;
+            var existing = world.Find("AtelierBackdrop");
+            var position = new Vector3(0, 3.75f, 0);
+            var scale = new Vector2(game.screenWidth, 10.65f / sprite.bounds.size.y);
+            if (!existing) Quad("AtelierBackdrop", world, position, scale, Color.white, -4, sprite);
+        }
+
+        static void StyleCanvas(Transform canvas)
+        {
+            foreach (var label in canvas.GetComponentsInChildren<Text>(true))
+            {
+                label.fontStyle = FontStyle.Bold;
+                var outline = Get<Outline>(label.gameObject);
+                outline.effectColor = Color.black;
+                outline.effectDistance = new Vector2(2, -2);
+            }
+            foreach (var image in canvas.GetComponentsInChildren<Image>(true))
+            {
+                if (!image.sprite || image.type == Image.Type.Filled ||
+                    (!image.GetComponent<Button>() && image.type != Image.Type.Sliced)) continue;
+                var outline = Get<Outline>(image.gameObject);
+                outline.effectColor = new Color(.055f, .045f, .095f);
+                outline.effectDistance = new Vector2(3, -3);
+                var shadow = Node(image.transform, "BottomShadow", 0, 0, 0, 0);
+                shadow.anchorMin = new Vector2(0, 0);
+                shadow.anchorMax = new Vector2(1, 0);
+                shadow.offsetMin = new Vector2(5, -6);
+                shadow.offsetMax = new Vector2(-5, 0);
+                Paint(shadow, new Color(.055f, .045f, .095f), null, false);
+                shadow.SetAsFirstSibling();
+            }
         }
     }
 }

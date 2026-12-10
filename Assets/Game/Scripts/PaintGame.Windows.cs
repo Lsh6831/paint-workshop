@@ -38,6 +38,18 @@ namespace PaintWorkshop
         public Text[] researchLabels;
         public Image offlineFill, starFill;
         public GameObject missionDot, galleryEmpty;
+        public GameObject navMissionDot;
+        public Text listTitle;
+        public Button listUp, listDown;
+        public Button[] listFilters, lockedSlots;
+        public ScrollRect[] listScrolls;
+        public const int ToolRowStride = 140;
+        static readonly Color SelectedGold = new Color(1f, .784f, .239f);
+        static readonly Color ListBlue = new Color(.133f, .212f, .353f);
+        static readonly Color LockedGray = new Color(.32f, .34f, .40f);
+        static readonly string[] ListTitles = { "도구", "그림", "붓·연구" };
+        int activeListTab;
+        bool unlockedOnly;
 
         [Header("연구 · 부스터 · 미션")]
         public float boosterDuration = 60, boosterCooldown = 300, boosterMultiplier = 2;
@@ -54,7 +66,7 @@ namespace PaintWorkshop
         readonly int[] missionProgress = new int[GoalNames.Length];
         readonly int[] lifetimeGoals = new int[GoalNames.Length];
         readonly int[] achievementTiers = new int[GoalNames.Length];
-        int claimedStarGoals, earnedStars, activeWindow = -1;
+        int claimedStarGoals, earnedStars, completedMissions, activeWindow = -1;
         long boosterStarted;
         double offlineSeconds;
         static long UtcSeconds => DateTimeOffset.UtcNow.ToUnixTimeSeconds();
@@ -118,6 +130,54 @@ namespace PaintWorkshop
                 RefreshWindows();
             });
             eraseButton.onClick.AddListener(() => OpenConfirm("저장 데이터 지우기", "모든 진행과 구매 기록을 초기화할까요?", EraseProgress));
+        }
+
+        void WireList()
+        {
+            if (!listTitle) return;
+            listUp.onClick.AddListener(() => ScrollActiveList(1));
+            listDown.onClick.AddListener(() => ScrollActiveList(-1));
+            listFilters[0].onClick.AddListener(() => FilterTools(false));
+            listFilters[1].onClick.AddListener(() => FilterTools(true));
+            foreach (var slot in lockedSlots)
+                slot.onClick.AddListener(() => Toast("랭크업 시 열림"));
+            FilterTools(false);
+        }
+
+        void ScrollActiveList(int direction)
+        {
+            var list = listScrolls[activeListTab];
+            float travel = list.content.rect.height - list.viewport.rect.height;
+            if (travel <= 0) return;
+            list.StopMovement();
+            list.verticalNormalizedPosition = Mathf.Clamp01(list.verticalNormalizedPosition +
+                direction * list.viewport.rect.height * .7f / travel);
+        }
+
+        void FilterTools(bool onlyUnlocked)
+        {
+            unlockedOnly = onlyUnlocked;
+            for (int i = 0; i < listFilters.Length; i++)
+                listFilters[i].targetGraphic.color = (i == 1) == unlockedOnly ? SelectedGold : ListBlue;
+            LayoutVisibleTools();
+            if (!listScrolls[0].isActiveAndEnabled) return;
+            listScrolls[0].StopMovement();
+            listScrolls[0].verticalNormalizedPosition = 1;
+        }
+
+        void LayoutVisibleTools()
+        {
+            if (!listTitle) return;
+            int visible = 0;
+            for (int i = 0; i < cards.Length; i++)
+            {
+                var rect = (RectTransform)cards[i].transform;
+                bool show = !unlockedOnly || best >= tools[i].unlockPicture;
+                if (rect.gameObject.activeSelf != show) rect.gameObject.SetActive(show);
+                if (show) rect.anchoredPosition = new Vector2(6, -6 - ToolRowStride * visible++);
+            }
+            var content = listScrolls[0].content;
+            content.sizeDelta = new Vector2(content.sizeDelta.x, visible * ToolRowStride + 12);
         }
 
         static void WireGoals(GoalRow[] rows, Action<int> claim)
@@ -191,6 +251,7 @@ namespace PaintWorkshop
 
         void CountGoal(int i, int count = 1)
         {
+            completedMissions &= ~(1 << i);
             missionProgress[i] = (int)Math.Min(int.MaxValue, (long)missionProgress[i] + count);
             lifetimeGoals[i] = (int)Math.Min(int.MaxValue, (long)lifetimeGoals[i] + count);
         }
@@ -216,6 +277,7 @@ namespace PaintWorkshop
             {
                 if (missionProgress[i] < target) return;
                 missionProgress[i] -= target;
+                if (missionProgress[i] == 0) completedMissions |= 1 << i;
                 if (i % 2 == 0) CreditPaint(missionPaintReward);
                 else inspiration += missionInspirationReward;
             }
@@ -239,23 +301,26 @@ namespace PaintWorkshop
 
         static bool ShowGoal(GoalRow row, string label, int progress, int target, string reward, bool claimed)
         {
+            if (claimed) progress = target;
             row.label.text = $"{label}  {Math.Min(progress, target)}/{target}";
             row.reward.text = claimed ? "수령 완료" : reward;
             row.fill.fillAmount = (float)progress / Mathf.Max(1, target);
             row.claim.interactable = !claimed && progress >= target;
-            row.claim.gameObject.SetActive(!claimed);
+            row.claim.gameObject.SetActive(true);
+            row.claim.GetComponentInChildren<Text>().text = claimed ? "완료" : "받기";
+            row.claim.targetGraphic.color = row.claim.interactable ? new Color(.22f, .79f, .35f) : LockedGray;
             return row.claim.interactable;
         }
 
         void RefreshWindows()
         {
             if (windows.Length == 0) return;
-            rankBadge.text = "★ " + RankNames[rank];
+            rankBadge.text = (listTitle ? "" : "★ ") + RankNames[rank];
             currentRankBadge.text = $"현재\n★ {RankNames[rank]}\n물감 ×{balance.RankMultiplier(rank):0.##}";
             nextRankBadge.text = rank + 1 < RankNames.Length
                 ? $"다음\n★ {RankNames[rank + 1]}\n물감 ×{balance.RankMultiplier(rank + 1):0.##}" : "최고 랭크";
             soulHud.text = "예술혼 " + Fmt(souls);
-            dpsText.text = "초당 " + Fmt(DropDps + BrushPow * brushTilesPerSecond);
+            dpsText.text = "초당 물감 " + Fmt(DropDps + BrushPow * brushTilesPerSecond);
             float age = BoosterAge;
             boosterLabel.text = age < boosterDuration ? $"×{boosterMultiplier:0.##}\n{Clock(boosterDuration - age)}" :
                 age < boosterCooldown ? $"충전\n{Clock(boosterCooldown - age)}" : "부스터";
@@ -265,7 +330,8 @@ namespace PaintWorkshop
             for (int i = 0; i < missions.Length; i++)
             {
                 ready |= ShowGoal(missions[i], GoalNames[i], missionProgress[i], GoalTarget(i, false),
-                    i % 2 == 0 ? "물감 +" + Fmt(missionPaintReward) : "영감 +" + Fmt(missionInspirationReward), false);
+                    i % 2 == 0 ? "물감 +" + Fmt(missionPaintReward) : "영감 +" + Fmt(missionInspirationReward),
+                    (completedMissions & (1 << i)) != 0);
                 bool done = achievementTiers[i] >= achievementMultipliers.Length;
                 int target = GoalTarget(i, true);
                 ready |= ShowGoal(achievements[i], $"{GoalNames[i]} · {Math.Min(achievementTiers[i] + 1, achievementMultipliers.Length)}단계",
@@ -279,6 +345,7 @@ namespace PaintWorkshop
                     i % 2 == 0 ? "영감 +" + Fmt(starInspirationReward * (i + 1)) : "예술혼 +" + Fmt(starSoulReward * (i + 1)),
                     (claimedStarGoals & (1 << i)) != 0);
             missionDot.SetActive(ready);
+            if (navMissionDot) navMissionDot.SetActive(ready);
 
             for (int i = 0; i < researchButtons.Length; i++)
             {
@@ -325,7 +392,7 @@ namespace PaintWorkshop
             Array.Clear(missionProgress, 0, missionProgress.Length);
             Array.Clear(lifetimeGoals, 0, lifetimeGoals.Length);
             Array.Clear(achievementTiers, 0, achievementTiers.Length);
-            claimedStarGoals = earnedStars = rank = bulkMode = 0;
+            claimedStarGoals = earnedStars = completedMissions = rank = bulkMode = 0;
             earned = souls = lifetimeSouls = 0;
             boosterStarted = 0;
             sound = true;

@@ -78,6 +78,27 @@ namespace PaintWorkshop.EditorTools
             return SpriteAt(path, 64, Vector4.zero);
         }
 
+        internal static Sprite GeneratedUiSprite(string name, int width, int height, System.Func<int, int, Color> pixel)
+        {
+            string path = $"{Root}/Art/{name}.png";
+            var sprite = AssetDatabase.LoadAssetAtPath<Sprite>(path);
+            if (sprite) return sprite;
+            if (!File.Exists(path))
+            {
+                var texture = new Texture2D(width, height, TextureFormat.RGBA32, false);
+                var pixels = new Color32[width * height];
+                for (int y = 0; y < height; y++)
+                    for (int x = 0; x < width; x++)
+                        pixels[y * width + x] = pixel(x, y);
+                texture.SetPixels32(pixels);
+                texture.Apply();
+                File.WriteAllBytes(path, texture.EncodeToPNG());
+                Object.DestroyImmediate(texture);
+            }
+            AssetDatabase.ImportAsset(path, ImportAssetOptions.ForceSynchronousImport);
+            return SpriteAt(path, width, Vector4.zero);
+        }
+
         static void Tex(string name, int size, System.Func<float, float, float> alpha)
         {
             string path = $"{Root}/Art/{name}.png";
