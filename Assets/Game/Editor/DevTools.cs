@@ -1,0 +1,111 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Reflection;
+using UnityEditor;
+using UnityEngine;
+
+namespace PaintWorkshop.EditorTools
+{
+    /// <summary>
+    /// 개발 도우미.
+    /// 1) 게임 화면을 세로 1080×1920으로 맞추는 메뉴(처음 열 때 한 번 자동 적용)
+    /// 2) Temp/paint_request.txt에 적힌 명령(play, wait:초, skill:0, shot:경로, stop)을 차례로 실행 — 자동 확인용
+    /// </summary>
+    [InitializeOnLoad]
+    static class DevTools
+    {
+        const string RequestPath = "Temp/paint_request.txt";
+        const string LogPath = "Logs/paint_devtools.log";
+        const string StateKey = "PaintWorkshop.DevQueue";
+        static double waitUntil;
+
+        static DevTools()
+        {
+            EditorApplication.update += Poll;
+            EditorApplication.delayCall += () =>
+            {
+                if (!EditorPrefs.GetBool("PaintWorkshop.PortraitSet", false))
+                {
+                    EditorPrefs.SetBool("PaintWorkshop.PortraitSet", true);
+                    SetPortrait();
+                }
+            };
+        }
+
+        [MenuItem("Paint Workshop/게임 화면 세로 1080×1920")]
+        static void SetPortrait()
+        {
+            try
+            {
+                var asm = typeof(Editor).Assembly;
+                var sizesType = asm.GetType("UnityEditor.GameViewSizes");
+                var single = typeof(ScriptableSingleton<>).MakeGenericType(sizesType);
+                var sizes = single.GetProperty("instance").GetValue(null);
+                var group = sizesType.GetProperty("currentGroup").GetValue(sizes);
+                var gType = group.GetType();
+                int total = (int)gType.GetMethod("GetTotalCount").Invoke(group, null);
+                int found = -1;
+                for (int i = 0; i < total; i++)
+                {
+                    var s = gType.GetMethod("GetGameViewSize").Invoke(group, new object[] { i });
+                    var st = s.GetType();
+                    if ((int)st.GetProperty("width").GetValue(s) == 1080 && (int)st.GetProperty("height").GetValue(s) == 1920) { found = i; break; }
+                }
+                if (found < 0)
+                {
+                    var sizeType = asm.GetType("UnityEditor.GameViewSize");
+                    var kind = asm.GetType("UnityEditor.GameViewSizeType");
+                    var ctor = sizeType.GetConstructor(new[] { kind, typeof(int), typeof(int), typeof(string) });
+                    var size = ctor.Invoke(new object[] { Enum.ToObject(kind, 1), 1080, 1920, "세로 1080×1920" });
+                    gType.GetMethod("AddCustomSize").Invoke(group, new[] { size });
+                    found = (int)gType.GetMethod("GetTotalCount").Invoke(group, null) - 1;
+                }
+                var gvType = asm.GetType("UnityEditor.GameView");
+                var gv = EditorWindow.GetWindow(gvType);
+                var sel = gvType.GetMethod("SizeSelectionCallback", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
+                sel?.Invoke(gv, new object[] { found, null });
+            }
+            catch (Exception e)
+            {
+                Debug.LogWarning("[PaintWorkshop] 게임 화면 크기를 바꾸지 못했습니다. Game 창 위쪽 해상도 목록에서 직접 고르세요. " + e.Message);
+            }
+        }
+
+        static void Log(string s)
+        {
+            Directory.CreateDirectory("Logs");
+            File.AppendAllText(LogPath, DateTime.Now.ToString("HH:mm:ss ") + s + Environment.NewLine);
+        }
+
+        static void Poll()
+        {
+            if (EditorApplication.isCompiling || EditorApplication.isUpdating) return;
+            if (File.Exists(RequestPath))
+            {
+                var lines = File.ReadAllLines(RequestPath);
+                File.Delete(RequestPath);
+                SessionState.SetString(StateKey, string.Join("\n", lines));
+                Log("--- queued " + lines.Length);
+            }
+            string q = SessionState.GetString(StateKey, "");
+            if (string.IsNullOrEmpty(q) || EditorApplication.timeSinceStartup < waitUntil) return;
+            var list = new List<string>(q.Split('\n'));
+            string cmd = list[0].Trim();
+            list.RemoveAt(0);
+            SessionState.SetString(StateKey, string.Join("\n", list));
+            try
+            {
+                if (cmd == "play") { EditorApplication.isPlaying = true; waitUntil = EditorApplication.timeSinceStartup + 3; }
+                else if (cmd == "stop") EditorApplication.isPlaying = false;
+                else if (cmd.StartsWith("wait:")) waitUntil = EditorApplication.timeSinceStartup + double.Parse(cmd.Substring(5));
+                else if (cmd.StartsWith("skill:")) UnityEngine.Object.FindAnyObjectByType<PaintGame>()?.SendMessage("UseSkill", int.Parse(cmd.Substring(6)));
+                else if (cmd.StartsWith("speed")) UnityEngine.Object.FindAnyObjectByType<PaintGame>()?.speedButton.onClick.Invoke();
+                else if (cmd.StartsWith("shot:")) ScreenCapture.CaptureScreenshot(cmd.Substring(5));
+                else if (cmd == "portrait") SetPortrait();
+                Log("ok " + cmd);
+            }
+            catch (Exception e) { Log("ERROR " + cmd + " " + e.Message); }
+        }
+    }
+}
