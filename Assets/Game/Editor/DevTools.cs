@@ -78,6 +78,13 @@ namespace PaintWorkshop.EditorTools
             File.AppendAllText(LogPath, DateTime.Now.ToString("HH:mm:ss ") + s + Environment.NewLine);
         }
 
+        static PaintGame PlayGame()
+        {
+            var game = EditorApplication.isPlaying ? UnityEngine.Object.FindAnyObjectByType<PaintGame>() : null;
+            if (!game) throw new InvalidOperationException("Play 모드의 PaintGame이 필요합니다.");
+            return game;
+        }
+
         static void Poll()
         {
             if (EditorApplication.isCompiling || EditorApplication.isUpdating) return;
@@ -103,6 +110,20 @@ namespace PaintWorkshop.EditorTools
                 else if (cmd.StartsWith("speed")) UnityEngine.Object.FindAnyObjectByType<PaintGame>()?.speedButton.onClick.Invoke();
                 else if (cmd.StartsWith("shot:")) ScreenCapture.CaptureScreenshot(cmd.Substring(5));
                 else if (cmd == "portrait") SetPortrait();
+                else if (cmd.StartsWith("menu:"))
+                {
+                    if (!EditorApplication.ExecuteMenuItem(cmd.Substring(5)))
+                        throw new InvalidOperationException("메뉴를 실행할 수 없습니다.");
+                }
+                else if (cmd == "refresh") AssetDatabase.Refresh();
+                else if (cmd == "save")
+                {
+                    if (!UnityEditor.SceneManagement.EditorSceneManager.SaveOpenScenes())
+                        throw new InvalidOperationException("씬을 저장할 수 없습니다.");
+                }
+                else if (cmd.StartsWith("pic:")) PlayGame().DebugJump(int.Parse(cmd.Substring(4)));
+                else if (cmd.StartsWith("money:"))
+                    PlayGame().DebugMoney(double.Parse(cmd.Substring(6), System.Globalization.CultureInfo.InvariantCulture));
                 Log("ok " + cmd);
             }
             catch (Exception e) { Log("ERROR " + cmd + " " + e.Message); }

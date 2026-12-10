@@ -18,6 +18,7 @@ namespace PaintWorkshop.EditorTools
         const string ScenePath = Root + "/Scenes/Main.unity";
         static Font font;
         static Sprite square, round, circle, ring;
+        internal static void SetUiStyle(Font uiFont, Sprite rounded) { font = uiFont; round = rounded; }
 
         [MenuItem("Paint Workshop/Main 씬 다시 만들기 (덮어쓰기)")]
         static void BuildFromMenu()
@@ -209,7 +210,7 @@ namespace PaintWorkshop.EditorTools
             return go;
         }
 
-        static SpriteRenderer Quad(string name, Transform parent, Vector3 pos, Vector2 size, Color c, int order, Sprite s = null)
+        internal static SpriteRenderer Quad(string name, Transform parent, Vector3 pos, Vector2 size, Color c, int order, Sprite s = null)
         {
             var go = Obj(name, parent, pos);
             var sr = go.AddComponent<SpriteRenderer>();
@@ -354,13 +355,14 @@ namespace PaintWorkshop.EditorTools
             game.speedButton = speed; game.soundButton = sound; game.brushButton = brush; game.exhibitionButton = exhibition;
             game.speedLabel = speedLabel; game.soundLabel = soundLabel; game.brushLabel = brushLabel; game.exhibitionLabel = exhibitionLabel;
             game.galleryRoot = thumbs;
+            SceneUpgrader.AddMissing(game);
 
             EditorSceneManager.SaveScene(scene, ScenePath);
             EditorBuildSettings.scenes = new[] { new EditorBuildSettingsScene(ScenePath, true) };
         }
 
         // ---------- UI 도우미 ----------
-        static RectTransform Rect(string name, Transform parent, Vector2 aMin, Vector2 aMax, Vector2 pivot, Vector2 pos, Vector2 size)
+        internal static RectTransform Rect(string name, Transform parent, Vector2 aMin, Vector2 aMax, Vector2 pivot, Vector2 pos, Vector2 size)
         {
             var go = new GameObject(name, typeof(RectTransform));
             var rt = (RectTransform)go.transform;
@@ -370,7 +372,7 @@ namespace PaintWorkshop.EditorTools
             return rt;
         }
 
-        static RectTransform TL(string name, Transform parent, float x, float y, float w, float h)
+        internal static RectTransform TL(string name, Transform parent, float x, float y, float w, float h)
             => Rect(name, parent, new Vector2(0, 1), new Vector2(0, 1), new Vector2(0, 1), new Vector2(x, -y), new Vector2(w, h));
 
         static void Anchor(RectTransform rt, Vector2 anchor, Vector2 pivot, Vector2 pos)
@@ -378,7 +380,7 @@ namespace PaintWorkshop.EditorTools
             rt.anchorMin = rt.anchorMax = anchor; rt.pivot = pivot; rt.anchoredPosition = pos;
         }
 
-        static Image Img(RectTransform rt, Color c, Sprite s, bool sliced)
+        internal static Image Img(RectTransform rt, Color c, Sprite s, bool sliced)
         {
             var img = rt.gameObject.AddComponent<Image>();
             img.sprite = s; img.color = c;
@@ -387,7 +389,7 @@ namespace PaintWorkshop.EditorTools
             return img;
         }
 
-        static Text Txt(Transform parent, string name, float x, float y, float w, float h, string text, int size, Color c, TextAnchor a)
+        internal static Text Txt(Transform parent, string name, float x, float y, float w, float h, string text, int size, Color c, TextAnchor a)
         {
             var rt = TL(name, parent, x, y, w, h);
             var t = rt.gameObject.AddComponent<Text>();
@@ -398,7 +400,7 @@ namespace PaintWorkshop.EditorTools
             return t;
         }
 
-        static Button Btn(Transform parent, string name, float x, float y, float w, float h, Color bg, string label, int size, Color fg, out Text text)
+        internal static Button Btn(Transform parent, string name, float x, float y, float w, float h, Color bg, string label, int size, Color fg, out Text text)
         {
             var rt = TL(name, parent, x, y, w, h);
             var img = Img(rt, bg, round, true);

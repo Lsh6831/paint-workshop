@@ -20,6 +20,14 @@ namespace PaintWorkshop.EditorTools
             };
         }
 
+        [MenuItem("Paint Workshop/저장 데이터 지우기")]
+        static void ResetSave()
+        {
+            UnityEngine.PlayerPrefs.DeleteKey("PaintWorkshop.Progress.v1");
+            UnityEngine.PlayerPrefs.Save();
+            UnityEngine.Debug.Log("[PaintWorkshop] 저장 데이터를 지웠습니다.");
+        }
+
         [MenuItem("Paint Workshop/Main 씬 열기")]
         static void Open()
         {
