@@ -26,7 +26,7 @@ namespace PaintWorkshop.EditorTools
         internal static bool AddMissing(PaintGame game, Transform panel, Transform hud, Transform canvas)
         {
             bool existing = HasLayout(game);
-            if (existing && game.listTitle) return false;
+            if (existing && game.listTitle) return RefreshIcons(game);
             var rounded = panel.GetComponent<Image>().sprite;
             var fillSprite = game.progressFill.sprite;
             BuildBrush(game);
@@ -686,6 +686,34 @@ namespace PaintWorkshop.EditorTools
             }
         }
 
+        /// <summary>Art/UI에 새 아이콘 파일이 생기면 이미 만든 씬의 버튼 아이콘만 바꾼다.</summary>
+        static bool RefreshIcons(PaintGame game)
+        {
+            bool changed = false;
+            void Set(Button button, string name)
+            {
+                if (!button) return;
+                var sprite = AssetDatabase.LoadAssetAtPath<Sprite>("Assets/Game/Art/UI/" + name + ".png");
+                var icon = button.transform.Find("Icon");
+                var image = icon ? icon.GetComponent<Image>() : null;
+                if (!sprite || !image || image.sprite == sprite) return;
+                image.sprite = sprite;
+                image.preserveAspect = true;
+                EditorUtility.SetDirty(image);
+                changed = true;
+            }
+            var nav = new[] { "nav_mission", "nav_workshop", "nav_studio", "nav_rank", "nav_shop" };
+            for (int i = 0; i < nav.Length && i + 6 < game.windowLinks.Length; i++) Set(game.windowLinks[i + 6], nav[i]);
+            Set(game.boosterButton, "side_booster");
+            if (game.windowLinks.Length > 4)
+            {
+                Set(game.windowLinks[2], "side_piggy");
+                Set(game.windowLinks[3], "nav_mission");
+                Set(game.windowLinks[4], "side_gallery");
+            }
+            return changed;
+        }
+
         static Sprite UiIcon(string name, string fallback)
         {
             var sprite = AssetDatabase.LoadAssetAtPath<Sprite>("Assets/Game/Art/UI/" + name + ".png");
@@ -702,7 +730,7 @@ namespace PaintWorkshop.EditorTools
 
         static void PolishNavigation(PaintGame game, Transform nav)
         {
-            var names = new[] { "nav_mission", "nav_studio", "nav_workshop", "nav_rank", "nav_shop" };
+            var names = new[] { "nav_mission", "nav_workshop", "nav_studio", "nav_rank", "nav_shop" };
             var fallback = new[] { "star", "paint", "palette", "blot", "bucket" };
             var labels = new[] { "미션", "작업실", "공방", "랭크", "상점" };
             var colors = new[] { new Color(.18f, .53f, .28f), Surface, Yellow, Accent, Surface };
