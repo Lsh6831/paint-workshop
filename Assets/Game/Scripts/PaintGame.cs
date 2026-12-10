@@ -83,15 +83,13 @@ namespace PaintWorkshop
         double money, earned, bonus;
         int pic, best, brush, combo, stars;
         int[] own, lvl;
-        float elapsed, finishTimer, clock, lastDone = -9f, stopTimer, lastStop, shake, lastTick, speed = 1f, uiTimer;
+        float elapsed, finishTimer, clock, lastDone = -9f, stopTimer, lastStop, shake, speed = 1f, uiTimer;
         bool sound = true;
         readonly float[] cd = new float[2];
         readonly List<Drop> drops = new List<Drop>();
 
-        class Part { public SpriteRenderer sr; public Vector2 v; public float t, life, size; public bool ring; }
+        class Part { public SpriteRenderer sr; public Vector2 v; public float t, life, size; public bool ring, confetti; }
         readonly List<Part> parts = new List<Part>();
-        class Floater { public TextMesh tm; public float t; }
-        readonly List<Floater> floaters = new List<Floater>();
 
         bool bucketActive, bucketHit; int bucketCell; float bucketT; double bucketPow;
         bool rollerActive; int rollerRow, rollerCol; float rollerT; double rollerPow;
@@ -101,7 +99,6 @@ namespace PaintWorkshop
         float Left => board.position.x - cols * cellSize / 2f;
         float Right => board.position.x + cols * cellSize / 2f;
         float Top => board.position.y + rows * cellSize / 2f;
-        double Power(int i) => PaintBalance.Power(tools[i].basePower, powerGrowth, lvl[i]) * SoulMultiplier * balance.DropUpgrade(soulLevels[1]);
         double BrushPow => 2 * Math.Pow(1.5, brush) * SoulMultiplier;
 
         float StarTarget(int p) => starTimeBase + starTimePerPicture * p;
@@ -112,7 +109,8 @@ namespace PaintWorkshop
         double DropPower()
         {
             double s = 0;
-            for (int i = 0; i < tools.Length; i++) s += own[i] * Power(i);
+            for (int i = 0; i < tools.Length; i++)
+                s += VisibleDrops(i) * Power(i) * (lvl[i] >= PaintBalance.SplitLevel ? 2 : 1);
             return s;
         }
 
@@ -127,11 +125,14 @@ namespace PaintWorkshop
             lvl = new int[tools.Length];
             own[0] = 1;
             Array.Sort(tiles, (a, b) => a.index.CompareTo(b.index));
+            hitByTile = new HitNumber[tiles.Length];
             sfx = gameObject.AddComponent<AudioSource>();
             sfx.playOnAwake = false;
             BuildClips();
+            WireHitFeedback();
             swishClip = Tone("Brush Swish", 0, .1f, 2);
             Wire();
+            WireTutorial();
             FitCamera();
             Restore();
             LoadPicture();
@@ -152,11 +153,22 @@ namespace PaintWorkshop
                 cards[k].nameText.text = tools[k].displayName;
                 cards[k].buyButton.onClick.AddListener(() => Buy(k));
                 cards[k].upgradeButton.onClick.AddListener(() => Upgrade(k));
+                if (cards[k].infoButton) cards[k].infoButton.onClick.AddListener(() => OpenToolInfo(k));
             }
             bombButton.button.onClick.AddListener(() => UseSkill(0));
             rollerButton.button.onClick.AddListener(() => UseSkill(1));
-            speedButton.onClick.AddListener(() => { speed = speed > 1 ? 1 : 3; speedLabel.text = "속도 ×" + speed; });
-            soundButton.onClick.AddListener(() => { sound = !sound; soundLabel.text = sound ? "소리 켬" : "소리 끔"; });
+            speedButton.onClick.AddListener(() =>
+            {
+                speed = speed > 1 ? 1 : 3;
+                speedLabel.text = "속도 ×" + speed;
+                SaveProgress();
+            });
+            soundButton.onClick.AddListener(() =>
+            {
+                sound = !sound;
+                soundLabel.text = sound ? "소리 켬" : "소리 끔";
+                SaveProgress();
+            });
             brushButton.onClick.AddListener(UpgradeBrush);
             WireProgression();
             WireWindows();
@@ -192,6 +204,7 @@ namespace PaintWorkshop
             int count = Quote(i, false, out double cost);
             if (count == 0) return;
             money -= cost; own[i] += count; CountGoal(3, count);
+            if (i == 0 && tutorialStep == 1) AdvanceTutorial(2);
             SyncDrops(); Play(chimeClip, 1.2f, .5f); RefreshUI();
         }
 
@@ -203,7 +216,8 @@ namespace PaintWorkshop
             int previous = lvl[i];
             money -= cost; lvl[i] += count;
             int reached = Array.FindLast(PaintBalance.Milestones, lv => lv > previous && lv <= lvl[i]);
-            if (reached > 0) Toast($"{tools[i].displayName} Lv.{reached} 달성 · 위력 ×{PaintBalance.MilestoneMultiplier(reached)}");
+            if (reached > 0) Toast($"{tools[i].displayName} Lv.{reached} 달성 · {MilestoneReward(reached)}");
+            SyncDrops();
             Play(chimeClip, 1.6f, .5f); RefreshUI();
         }
 
@@ -238,7 +252,9 @@ namespace PaintWorkshop
         // ---------- 그림 ----------
         void LoadPicture()
         {
+            ResetCelebration();
             ResetStroke();
+            ResetHitNumbers();
             var p = Current;
             double hp = balance.HpFor(pic);
             var layout = balance.Layout(pic, tiles.Length);
@@ -254,7 +270,11 @@ namespace PaintWorkshop
             combo = 0; lastDone = -9;
             elapsed = 0; finishTimer = 0;
             if (finishPanel) finishPanel.SetActive(false);
-            foreach (var d in drops) ResetDrop(d);
+            foreach (var d in drops)
+            {
+                if (d.split) d.split.gameObject.SetActive(false);
+                ResetDrop(d);
+            }
             UpdateHud();
         }
 
@@ -275,10 +295,13 @@ namespace PaintWorkshop
             return n;
         }
 
-        void Damage(int i, double amount, Vector2 at)
+        void Damage(int i, double amount, Vector2 at, bool fromBrush = false)
         {
             if (!Undone(i)) return;
             var t = tiles[i];
+            bool critical = Random.value < CritChance;
+            if (critical) amount *= CritMultiplier;
+            ShowHitNumber(i, amount, t.kind == TileKind.Gold, critical);
             if (t.hp >= t.max)
             {
                 var off = (at - CellCenter(i)) / cellSize;
@@ -286,8 +309,12 @@ namespace PaintWorkshop
             }
             t.hp -= amount; t.pop = 1; t.lastHit = clock; t.drying = false;
             for (int k = 0; k < 2; k++) Spark(at, t.color, 2.2f, .06f);
-            if (clock - lastTick > .05f) { lastTick = clock; Play(tickClip, Random.Range(.9f, 1.25f), .25f); }
-            if (t.hp <= 0) Complete(i);
+            PlayHitTick(critical);
+            if (t.hp <= 0)
+            {
+                Complete(i);
+                if (fromBrush) TutorialBrushTile();
+            }
         }
 
         void Complete(int i)
@@ -307,16 +334,16 @@ namespace PaintWorkshop
                 for (int k = 0; k < 20; k++) Spark(CellCenter(i), new Color(1f, .76f, .18f), 7f, .11f);
             }
             CreditPaint(pay);
+            RecordFieldPaint(pay);
             var c = CellCenter(i);
             for (int k = 0; k < 9; k++) Spark(c, t.color, 5f, .09f);
             Ring(c, Color.Lerp(t.color, Color.white, .4f), false);
-            Float(c + Vector2.up * .1f, "+" + Fmt(pay));
             if (clock - lastStop > .12f) { stopTimer = .035f; lastStop = clock; }
             Play(popClip, 1f + Mathf.Min(combo, 20) * .05f, .7f);
-            if (UndoneCount() == 0) FinishPicture();
+            if (UndoneCount() == 0) FinishPicture(i);
         }
 
-        void FinishPicture()
+        void FinishPicture(int lastTile)
         {
             CountGoal(1);
             if (balance.IsBoss(pic)) CountGoal(6);
@@ -327,18 +354,17 @@ namespace PaintWorkshop
             bonus = total * balance.RewardScale(pic) * (1 + stars * .5) * ActivePaintMultiplier;
             if (balance.IsBoss(pic)) bonus *= balance.bossBonus;
             CreditPaint(bonus);
+            RecordFieldPaint(bonus);
             finishTimer = Mathf.Max(.01f, balance.repaintDelay);
             shake = .15f;
             earnedStars += Math.Max(0, stars - runStars[pic]);
             runStars[pic] = Math.Max(runStars[pic], stars);
             bestStars[pic] = Math.Max(bestStars[pic], stars);
+            if (tutorialStep < 3) tutorialPictureComplete = true;
+            if (tutorialStep == 2) AdvanceTutorial(3, false);
             SaveProgress();
-            for (int k = 0; k < 40; k++)
-                Spark(new Vector2(Random.Range(Left, Right), Random.Range(Top - rows * cellSize, Top)), k % 2 == 0 ? new Color(1f, .88f, .54f) : Color.white, 3f, .07f);
-            if (finishPanel) finishPanel.SetActive(true);
-            if (finishBonus) finishBonus.text = "완성 보너스 +" + Fmt(bonus);
+            StartCelebration(lastTile);
             RefreshProgression();
-            Play(chimeClip, 1f, 1f);
         }
 
         // ---------- 물방울 ----------
@@ -346,28 +372,29 @@ namespace PaintWorkshop
         {
             for (int i = 0; i < tools.Length; i++)
             {
+                int target = VisibleDrops(i);
                 int have = 0;
                 foreach (var d in drops) if (d.tool == i) have++;
-                while (have < own[i])
+                while (have < target)
                 {
-                    var d = Instantiate(dropPrefab, dropRoot);
-                    d.name = "Drop " + tools[i].displayName;
-                    d.tool = i;
-                    d.body.sprite = tools[i].sprite;
-                    d.transform.localScale = Vector3.one * tools[i].spriteSize;
-                    if (d.trail)
-                    {
-                        var c = tools[i].color;
-                        d.trail.startColor = new Color(c.r, c.g, c.b, .55f);
-                        d.trail.endColor = new Color(c.r, c.g, c.b, 0f);
-                    }
+                    var d = CreateDrop(i);
                     drops.Add(d); ResetDrop(d); have++;
                 }
-                while (have > own[i])
+                while (have > target)
                 {
-                    var d = drops.Find(x => x.tool == i);
-                    drops.Remove(d); Destroy(d.gameObject); have--;
+                    int index = drops.FindLastIndex(x => x.tool == i);
+                    var d = drops[index];
+                    RemoveSplit(d);
+                    drops.RemoveAt(index);
+                    Destroy(d.gameObject);
+                    have--;
                 }
+            }
+            foreach (var d in drops)
+            {
+                StyleTrail(d);
+                if (lvl[d.tool] < PaintBalance.SplitLevel) RemoveSplit(d);
+                else if (d.split) StyleTrail(d.split);
             }
         }
 
@@ -414,16 +441,17 @@ namespace PaintWorkshop
                 }
         }
 
-        void Step(Drop d, float h)
+        void Step(Drop d, float h, bool canSplit)
         {
             bool pierce = tools[d.tool].kind == ToolKind.Pierce;
+            bool bounced = false;
             float rad = tools[d.tool].spriteSize * .3f;
             Vector2 pos = d.transform.position;
             var v = d.velocity;
 
             float nx = pos.x + v.x * h;
-            if (nx < Left + rad) { nx = Left + rad; v.x = Mathf.Abs(v.x); d.velocity = v; Seek(d); v = d.velocity; }
-            else if (nx > Right - rad) { nx = Right - rad; v.x = -Mathf.Abs(v.x); d.velocity = v; Seek(d); v = d.velocity; }
+            if (nx < Left + rad) { bounced = true; nx = Left + rad; v.x = Mathf.Abs(v.x); d.velocity = v; Seek(d); v = d.velocity; }
+            else if (nx > Right - rad) { bounced = true; nx = Right - rad; v.x = -Mathf.Abs(v.x); d.velocity = v; Seek(d); v = d.velocity; }
             int i = CellAt(new Vector2(nx + Mathf.Sign(v.x) * .1f, pos.y));
             if (Undone(i))
             {
@@ -434,8 +462,8 @@ namespace PaintWorkshop
             pos.x = nx;
 
             float ny = pos.y + v.y * h;
-            if (ny > Top - rad) { ny = Top - rad; v.y = -Mathf.Abs(v.y); d.velocity = v; Seek(d); v = d.velocity; }
-            else if (ny < fieldBottom + rad) { ny = fieldBottom + rad; v.y = Mathf.Abs(v.y); d.velocity = v; Seek(d); v = d.velocity; }
+            if (ny > Top - rad) { bounced = true; ny = Top - rad; v.y = -Mathf.Abs(v.y); d.velocity = v; Seek(d); v = d.velocity; }
+            else if (ny < fieldBottom + rad) { bounced = true; ny = fieldBottom + rad; v.y = Mathf.Abs(v.y); d.velocity = v; Seek(d); v = d.velocity; }
             i = CellAt(new Vector2(pos.x, ny + Mathf.Sign(v.y) * .1f));
             if (Undone(i))
             {
@@ -451,6 +479,8 @@ namespace PaintWorkshop
             }
             d.velocity = v;
             d.transform.position = new Vector3(pos.x, pos.y, 0);
+            if (bounced && canSplit && finishTimer <= 0 && lvl[d.tool] >= PaintBalance.SplitLevel)
+                SplitDrop(d, rad);
         }
 
         void PoseDrop(Drop d, float dt)
@@ -485,6 +515,8 @@ namespace PaintWorkshop
             CountGoal(2);
             if (k == 0)
             {
+                if (tutorialStep < 3 && !tutorialBombUsed) { tutorialBombUsed = true; SaveProgress(); }
+                if (tutorialStep == 3) AdvanceTutorial(4);
                 int bestCell = -1; double bestScore = -1;
                 for (int i = 0; i < tiles.Length; i++)
                 {
@@ -581,43 +613,27 @@ namespace PaintWorkshop
             return np;
         }
 
-        void Spark(Vector2 at, Color c, float spd, float size)
+        void Spark(Vector2 at, Color c, float spd, float size, bool confetti = false)
         {
             var p = GetPart();
             float a = Random.value * Mathf.PI * 2, v = spd * Random.Range(.4f, 1.2f);
             p.v = new Vector2(Mathf.Cos(a), Mathf.Sin(a)) * v + Vector2.up * spd * .3f;
             p.t = 0; p.life = Random.Range(.5f, .8f); p.ring = false; p.size = size * Random.Range(1.2f, 2.8f);
             p.sr.sprite = particleSprite; p.sr.color = c;
+            p.confetti = confetti;
             p.sr.transform.position = at;
-            p.sr.transform.localScale = Vector3.one * p.size;
+            p.sr.transform.localScale = (confetti ? new Vector3(.55f, 1.6f, 1) : Vector3.one) * p.size;
+            p.sr.transform.localRotation = Quaternion.identity;
         }
 
         void Ring(Vector2 at, Color c, bool big)
         {
             var p = GetPart();
+            p.confetti = false;
+            p.sr.transform.localRotation = Quaternion.identity;
             p.v = Vector2.zero; p.t = 0; p.life = .35f; p.ring = true; p.size = big ? 1 : 0;
             p.sr.sprite = ringSprite; p.sr.color = c;
             p.sr.transform.position = at;
-        }
-
-        void Float(Vector2 at, string text)
-        {
-            Floater f = floaters.Find(x => !x.tm.gameObject.activeSelf);
-            if (f == null)
-            {
-                var go = new GameObject("Float", typeof(MeshRenderer), typeof(TextMesh));
-                go.transform.SetParent(fxRoot, false);
-                var tm = go.GetComponent<TextMesh>();
-                tm.font = font; tm.fontSize = 48; tm.characterSize = .045f; tm.anchor = TextAnchor.MiddleCenter;
-                var mr = go.GetComponent<MeshRenderer>();
-                if (font) mr.sharedMaterial = font.material;
-                mr.sortingOrder = 35;
-                f = new Floater { tm = tm };
-                floaters.Add(f);
-            }
-            f.tm.gameObject.SetActive(true);
-            f.tm.text = text; f.t = 0; f.tm.color = Color.white;
-            f.tm.transform.position = at;
         }
 
         void UpdateFx(float dt)
@@ -636,17 +652,10 @@ namespace PaintWorkshop
                 }
                 else
                 {
+                    if (p.confetti) p.sr.transform.Rotate(0, 0, 420f * dt);
                     p.v.y -= 16f * dt;
                     p.sr.transform.position += (Vector3)(p.v * dt);
                 }
-            }
-            foreach (var f in floaters)
-            {
-                if (!f.tm.gameObject.activeSelf) continue;
-                f.t += dt;
-                if (f.t > .8f) { f.tm.gameObject.SetActive(false); continue; }
-                f.tm.transform.position += Vector3.up * dt;
-                var c = f.tm.color; c.a = 1 - f.t / .8f; f.tm.color = c;
             }
         }
 
@@ -710,10 +719,13 @@ namespace PaintWorkshop
             if (toastText && Time.unscaledTime >= toastUntil && toastText.gameObject.activeSelf)
                 toastText.gameObject.SetActive(false);
             UpdateWindowBack();
+            UpdateTutorial();
+            UpdateCelebration();
             if ((offlinePanel && offlinePanel.activeSelf) || (confirmPanel && confirmPanel.activeSelf)) { EndStroke(); return; }
             float dt = Mathf.Min(.05f, Time.deltaTime);
             if (stopTimer > 0) { stopTimer -= dt; dt = 0; }
             dt *= speed;
+            if (celebrating && celebrationTime < .25f) dt *= .25f;
             clock += dt;
 
             FitCamera();
@@ -723,7 +735,7 @@ namespace PaintWorkshop
 
             if (finishTimer > 0)
             {
-                finishTimer -= Time.unscaledDeltaTime;
+                if (!celebrating && celebrationEndedFrame != Time.frameCount) finishTimer -= Time.unscaledDeltaTime;
                 if (finishTimer <= 0) LoadPicture();
             }
             else
@@ -739,18 +751,20 @@ namespace PaintWorkshop
             cd[0] = Mathf.Max(0, cd[0] - dt);
             cd[1] = Mathf.Max(0, cd[1] - dt);
 
+            int steps = Mathf.Max(1, Mathf.CeilToInt(dropSpeed * dt / .12f));
             foreach (var d in drops)
             {
-                int n = Mathf.Max(1, Mathf.CeilToInt(dropSpeed * dt / .12f));
-                for (int s = 0; dt > 0 && s < n; s++) Step(d, dt / n);
-                PoseDrop(d, dt);
+                if (d.split && d.split.gameObject.activeSelf) AdvanceDrop(d.split, dt, steps, false);
+                AdvanceDrop(d, dt, steps, !d.split || !d.split.gameObject.activeSelf);
             }
             UpdateSkills(dt);
             UpdateFx(dt);
+            UpdateHitNumbers();
             foreach (var t in tiles)
             {
                 if (t.pop > 0) t.pop = Mathf.Max(0, t.pop - dt * 5);
                 if (t.flash > 0) t.flash = Mathf.Max(0, t.flash - dt * 4);
+                UpdateCelebrationTile(t);
                 t.drying = pic + 1 >= balance.dryingStart && !t.done && t.hp < t.max
                     && clock - t.lastHit >= balance.dryingDelay && balance.dryingRate > 0;
                 if (t.drying) t.hp = Math.Min(t.max, t.hp + t.max * balance.dryingRate * dt / (1 + researchLevels[2] * researchBonus[2]));
@@ -807,18 +821,7 @@ namespace PaintWorkshop
                     comboText.transform.localScale = Vector3.one * (1 + Mathf.Max(0, .3f - (clock - lastDone)) * 1.5f);
                 }
             }
-            if (hintText) hintText.gameObject.SetActive(clock < 6 && earned <= 0);
-            if (finishPanel && finishPanel.activeSelf && finishStars != null)
-            {
-                float since = balance.repaintDelay - finishTimer;
-                for (int s = 0; s < finishStars.Length; s++)
-                {
-                    bool on = s < stars;
-                    float popK = on ? 1 + Mathf.Max(0, .25f - Mathf.Abs(since - .35f - s * .18f)) * 2 : 1;
-                    finishStars[s].color = new Color(1, 1, 1, on ? 1 : .22f);
-                    finishStars[s].transform.localScale = Vector3.one * popK;
-                }
-            }
+            if (hintText) hintText.gameObject.SetActive(!tutorialBubble && clock < 6 && earned <= 0);
         }
 
         void RefreshUI()
@@ -829,15 +832,12 @@ namespace PaintWorkshop
                 bool locked = best < t.unlockPicture;
                 if (c.lockOverlay) c.lockOverlay.SetActive(locked);
                 if (c.lockText) c.lockText.text = $"{t.unlockPicture + 1}번째 그림에서 열림";
-                int next = Array.Find(PaintBalance.Milestones, lv => lv > lvl[i]);
-                string goal = next > 0 ? $"Lv.{next} ×{PaintBalance.MilestoneMultiplier(next)}까지 {next - lvl[i]}" : t.description;
-                c.statsText.text = $"×{own[i]} · Lv.{lvl[i]} · 위력 {Fmt(Power(i))}\n{goal}";
+                RefreshToolStats(c, i);
                 int buys = Quote(i, false, out double bc), upgrades = Quote(i, true, out double uc);
                 c.buyText.text = (bulkMode != 0 && !c.buyQuantity ? $"구매 ×{buys} " : "구매 ") + Fmt(bc);
                 if (c.buyQuantity) c.buyQuantity.text = "×" + Math.Max(1, buys);
                 if (c.buyLevel)
                 {
-                    c.buyLevel.text = next > 0 ? $"Lv {lvl[i]}/{next}" : $"Lv {lvl[i]}";
                     c.buyButton.targetGraphic.color = locked ? LockedGray : SelectedGold;
                     c.icon.color = locked ? new Color(.42f, .44f, .49f) : Color.white;
                     c.nameText.color = locked ? new Color(.72f, .74f, .79f) : Color.white;
@@ -873,15 +873,22 @@ namespace PaintWorkshop
                 && !(k == 0 ? bucketActive : rollerActive);
         }
 
+        static readonly string[] NumberUnits = { "K", "M", "B", "T" };
+
         public static string Fmt(double n)
         {
             if (n < 1000) return Math.Floor(n).ToString();
             if (double.IsInfinity(n)) return "∞";
-            string[] units = { "K", "M", "B", "T" };
             int group = 0;
             while (n >= 1000) { n /= 1000; group++; }
-            int letters = group - units.Length - 1;
-            string suffix = letters < 0 ? units[group - 1] : $"{(char)('a' + letters / 26)}{(char)('a' + letters % 26)}";
+            int letters = group - NumberUnits.Length;
+            string suffix = letters <= 0 ? NumberUnits[group - 1] : "";
+            while (letters > 0)
+            {
+                letters--;
+                suffix = (char)('a' + letters % 26) + suffix;
+                letters /= 26;
+            }
             return (n < 10 ? n.ToString("0.00") : n < 100 ? n.ToString("0.0") : Math.Floor(n).ToString()) + suffix;
         }
     }

@@ -24,7 +24,8 @@ namespace PaintWorkshop
         public float bossSkillCooldownScale = .20f;
         public double bossSkillPower = 3;
         public int skillStart = 3;
-        public static readonly int[] Milestones = { 10, 25, 50, 100 };
+        public const int SplitLevel = 25, PowerLevel = 50, GlobalPowerLevel = 100;
+        public static readonly int[] Milestones = { SplitLevel, PowerLevel, GlobalPowerLevel };
 
         public double secondPictureCost = 90, thirdPictureCost = 2800, pictureCostGrowth = 3.15;
         public double firstRankMultiplier = 10, rankMultiplierGrowth = 1.35;
@@ -69,14 +70,9 @@ namespace PaintWorkshop
             ? hardRewardScale * Math.Pow(rewardGrowth / hardGrowth, p - easyPictures)
             : p == 0 ? 1 : secondPictureRewardScale;
 
-        public static int MilestoneMultiplier(int level) => level >= 100 ? 3 : 2;
-
         public static double Power(double basis, double growth, int level)
         {
-            double power = basis * Math.Pow(growth, level);
-            foreach (int milestone in Milestones)
-                if (level >= milestone) power *= MilestoneMultiplier(milestone);
-            return power;
+            return basis * Math.Pow(growth, level) * (level >= PowerLevel ? 10 : 1);
         }
 
         public static double Cost(double basis, double growth, int level) => Math.Ceiling(basis * Math.Pow(growth, level));

@@ -14,5 +14,6 @@ namespace PaintWorkshop
         [NonSerialized] public Vector2 velocity;
         [NonSerialized] public int lastCell = -1;
         [NonSerialized] public float spin;
+        [NonSerialized] public Drop split;
     }
 }

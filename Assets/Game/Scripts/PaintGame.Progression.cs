@@ -104,6 +104,7 @@ namespace PaintWorkshop
 
         void OnDestroy()
         {
+            ReleaseTutorialArrow();
             if (pictureRows == null) return;
             foreach (var row in pictureRows)
                 if (row?.preview && row.preview.texture) Destroy(row.preview.texture);
@@ -172,7 +173,13 @@ namespace PaintWorkshop
         {
             if (!CanRank) return;
             OpenConfirm("랭크업", $"{RankNames[rank]} → {RankNames[rank + 1]}\n물감 획득 ×{balance.RankMultiplier(rank):0.##} → ×{balance.RankMultiplier(rank + 1):0.##}\n\n물감, 도구, 붓, 그림 해금·이번 회차 별, 영감 초기화",
-                () => { rank++; CountGoal(7); ResetRun(); });
+                () =>
+                {
+                    rank++;
+                    if (tutorialStep == 4) AdvanceTutorial(TutorialDone, false);
+                    CountGoal(7);
+                    ResetRun();
+                });
         }
 
         public void DebugPrestige()
@@ -212,9 +219,9 @@ namespace PaintWorkshop
             own[0] = 1;
             Array.Clear(lvl, 0, lvl.Length);
             Array.Clear(cd, 0, cd.Length);
-            clock = stopTimer = lastStop = shake = lastTick = 0;
+            clock = stopTimer = lastStop = shake = 0;
             foreach (var part in parts) part.sr.gameObject.SetActive(false);
-            foreach (var floater in floaters) floater.tm.gameObject.SetActive(false);
+            ResetFieldPaintRate();
             if (toastText) toastText.gameObject.SetActive(false);
             LoadPicture();
             SyncDrops();
@@ -255,7 +262,7 @@ namespace PaintWorkshop
         {
             if (inspirationText) inspirationText.text = "영감 " + Fmt(inspiration);
             RefreshPictureRows();
-            if (nextPictureButton && finishTimer > 0)
+            if (nextPictureButton && finishTimer > 0 && !celebrating)
             {
                 bool hasNext = pic + 1 < pictures.Length;
                 nextPictureButton.gameObject.SetActive(hasNext);

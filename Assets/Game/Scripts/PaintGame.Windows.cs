@@ -24,7 +24,9 @@ namespace PaintWorkshop
         static readonly int[] TierStart = { 0, 3, 8, 13, 18 };
         public static readonly string[] GoalNames =
             { "칸 칠하기", "그림 완성", "스킬 사용", "도구 구매", "붓으로 칠하기", "황금 칸 칠하기", "보스 클리어", "랭크업" };
-        public static readonly string[] ResearchNames = { "물감 획득", "스킬 쿨타임", "마르는 속도" };
+        public static readonly string[] ResearchNames = { "물감 획득", "스킬 쿨타임", "마르는 속도", "치명타 확률", "치명타 배율" };
+        public const int BaseResearchCount = 3;
+        const int CritChanceResearch = 3, CritMultiplierResearch = 4;
 
         [Header("창 UI")]
         public WindowFrame[] windows = Array.Empty<WindowFrame>();
@@ -34,6 +36,12 @@ namespace PaintWorkshop
         public PictureRow[] fieldRows, galleryRows;
         public GoalRow[] missions, achievements, starGoals;
         public Button boosterButton, eraseButton;
+        public Button galleryPreviewClose;
+        public RawImage galleryPreview;
+        public Text galleryPreviewTitle;
+        public Sprite[] rankEmblems;
+        public Image hudRankEmblem, currentRankEmblem, nextRankEmblem;
+        Sprite defaultHudRankEmblem;
         public Text rankBadge, currentRankBadge, nextRankBadge, rankTierStatus, soulHud, boosterLabel, dpsText, offlineRateLabel, offlineTimeLabel, starSummary;
         public Text[] researchLabels;
         public Image offlineFill, starFill;
@@ -56,13 +64,14 @@ namespace PaintWorkshop
         public double[] researchCost = { 100, 150, 200 };
         public double researchGrowth = 1.8;
         public float[] researchBonus = { .1f, .12f, .15f };
+        public double critChanceResearchCost = 250, critMultiplierResearchCost = 300;
         public int[] missionTargets = { 100, 2, 5, 5, 40, 4, 1, 1 };
         public double missionPaintReward = 60, missionInspirationReward = 30;
         public int[] achievementMultipliers = { 1, 5, 20 };
         public int[] starTargets = { 20, 40, 60, 80, 100 };
         public double starInspirationReward = 100, starSoulReward = 1;
 
-        readonly int[] researchLevels = new int[3];
+        readonly int[] researchLevels = new int[ResearchNames.Length];
         readonly int[] missionProgress = new int[GoalNames.Length];
         readonly int[] lifetimeGoals = new int[GoalNames.Length];
         readonly int[] achievementTiers = new int[GoalNames.Length];
@@ -71,16 +80,26 @@ namespace PaintWorkshop
         double offlineSeconds;
         static long UtcSeconds => DateTimeOffset.UtcNow.ToUnixTimeSeconds();
         float BoosterAge => boosterStarted <= 0 ? float.PositiveInfinity : Mathf.Max(0, UtcSeconds - boosterStarted);
-        bool WindowOpen => activeWindow >= 0 || (confirmPanel && confirmPanel.activeSelf);
+        bool WindowOpen => activeWindow >= 0 || inspectedTool >= 0 || (confirmPanel && confirmPanel.activeSelf);
         string BrushWidthLabel => BrushWidth == 2 ? "3×3" : BrushWidth == 1 ? $"십자 · Lv.{brushSquareLevel}에 3×3" : $"1칸 · Lv.{brushCrossLevel}에 십자";
         double OfflineMaxSeconds => balance.OfflineHours(soulLevels[2]) * 3600;
         double DropDps => DropPower() * dropSpeed / cellSize * .35;
         double OfflineRate => DropDps * .5 * PaintMultiplier;
         double ResearchPaintMultiplier => 1 + researchLevels[0] * researchBonus[0];
+        float CritChance => CritChanceAt(researchLevels[CritChanceResearch]);
+        double CritMultiplier => CritMultiplierAt(researchLevels[CritMultiplierResearch]);
+        static float CritChanceAt(int level) => Mathf.Min(100, 5 + level) * .01f;
+        static double CritMultiplierAt(int level) => 5 + .5 * level;
 
         void WireWindows()
         {
+            if (toolInfo != null && toolInfo.root)
+            {
+                toolInfo.close.onClick.AddListener(DebugCloseWindow);
+                toolInfo.root.SetActive(false);
+            }
             if (windows.Length == 0) return;
+            if (hudRankEmblem) defaultHudRankEmblem = hudRankEmblem.sprite;
             foreach (var frame in windows)
             {
                 frame.close.onClick.AddListener(DebugCloseWindow);
@@ -115,6 +134,8 @@ namespace PaintWorkshop
                 int index = i;
                 fieldRows[i].preview.texture = pictureRows[i].preview.texture;
                 galleryRows[i].preview.texture = pictureRows[i].preview.texture;
+                if (galleryRows[i].button && galleryPreview)
+                    galleryRows[i].button.onClick.AddListener(() => ShowGalleryPreview(index));
                 fieldRows[i].button.onClick.AddListener(() =>
                 {
                     if (!CanSelect(index)) return;
@@ -130,6 +151,20 @@ namespace PaintWorkshop
                 RefreshWindows();
             });
             eraseButton.onClick.AddListener(() => OpenConfirm("저장 데이터 지우기", "모든 진행과 구매 기록을 초기화할까요?", EraseProgress));
+            if (galleryPreviewClose) galleryPreviewClose.onClick.AddListener(CloseGalleryPreview);
+        }
+
+        void ShowGalleryPreview(int index)
+        {
+            if (bestStars[index] == 0) return;
+            galleryPreview.texture = galleryRows[index].preview.texture;
+            galleryPreviewTitle.text = pictures[index].title + "  " + new string('★', bestStars[index]);
+            galleryPreview.transform.parent.gameObject.SetActive(true);
+        }
+
+        void CloseGalleryPreview()
+        {
+            if (galleryPreview) galleryPreview.transform.parent.gameObject.SetActive(false);
         }
 
         void WireList()
@@ -199,6 +234,12 @@ namespace PaintWorkshop
         public void DebugCloseWindow()
         {
             if (confirmPanel && confirmPanel.activeSelf) CloseConfirm(false);
+            CloseGalleryPreview();
+            if (inspectedTool >= 0)
+            {
+                toolInfo.root.SetActive(false);
+                inspectedTool = -1;
+            }
             if (activeWindow >= 0) windows[activeWindow].root.SetActive(false);
             activeWindow = -1;
         }
@@ -218,6 +259,7 @@ namespace PaintWorkshop
         {
             if (!Input.GetKeyDown(KeyCode.Escape)) return;
             if (confirmPanel && confirmPanel.activeSelf) CloseConfirm(false);
+            else if (galleryPreview && galleryPreview.transform.parent.gameObject.activeInHierarchy) CloseGalleryPreview();
             else DebugCloseWindow();
         }
 
@@ -238,11 +280,19 @@ namespace PaintWorkshop
             }
         }
 
-        double ResearchCost(int i) => PaintBalance.Cost(researchCost[i], researchGrowth, researchLevels[i]);
+        double ResearchCost(int i)
+        {
+            double basis = i == CritChanceResearch ? critChanceResearchCost :
+                i == CritMultiplierResearch ? critMultiplierResearchCost : researchCost[i];
+            return PaintBalance.Cost(basis, researchGrowth, researchLevels[i]);
+        }
+
+        bool ResearchMaxed(int i) => i == CritChanceResearch && CritChance >= 1f;
+
         void BuyResearch(int i)
         {
             double cost = ResearchCost(i);
-            if (inspiration < cost) return;
+            if (ResearchMaxed(i) || inspiration < cost) return;
             inspiration -= cost;
             researchLevels[i]++;
             SaveProgress();
@@ -314,13 +364,23 @@ namespace PaintWorkshop
 
         void RefreshWindows()
         {
+            RefreshToolInfo();
+            RefreshCombatHud();
             if (windows.Length == 0) return;
             rankBadge.text = (listTitle ? "" : "★ ") + RankNames[rank];
-            currentRankBadge.text = $"현재\n★ {RankNames[rank]}\n물감 ×{balance.RankMultiplier(rank):0.##}";
+            bool currentArt = SetRankEmblem(currentRankEmblem, rank);
+            bool nextArt = SetRankEmblem(nextRankEmblem, rank + 1);
+            if (hudRankEmblem)
+            {
+                var emblem = RankEmblem(rank);
+                hudRankEmblem.sprite = emblem ? emblem : defaultHudRankEmblem;
+            }
+            currentRankBadge.text = $"현재\n{(currentArt ? "" : "★ ")}{RankNames[rank]}\n물감 ×{balance.RankMultiplier(rank):0.##}";
             nextRankBadge.text = rank + 1 < RankNames.Length
-                ? $"다음\n★ {RankNames[rank + 1]}\n물감 ×{balance.RankMultiplier(rank + 1):0.##}" : "최고 랭크";
+                ? $"다음\n{(nextArt ? "" : "★ ")}{RankNames[rank + 1]}\n물감 ×{balance.RankMultiplier(rank + 1):0.##}" : "최고 랭크";
             soulHud.text = "예술혼 " + Fmt(souls);
-            dpsText.text = "초당 물감 " + Fmt(DropDps + BrushPow * brushTilesPerSecond);
+            dpsText.text = fieldPaintRateText ? fieldPaintRateText.text :
+                "초당 물감 " + Fmt(DropDps + BrushPow * brushTilesPerSecond);
             float age = BoosterAge;
             boosterLabel.text = age < boosterDuration ? $"×{boosterMultiplier:0.##}\n{Clock(boosterDuration - age)}" :
                 age < boosterCooldown ? $"충전\n{Clock(boosterCooldown - age)}" : "부스터";
@@ -350,10 +410,21 @@ namespace PaintWorkshop
             for (int i = 0; i < researchButtons.Length; i++)
             {
                 double cost = ResearchCost(i);
-                double factor = 1 + researchLevels[i] * researchBonus[i];
-                double percent = i == 0 ? factor - 1 : 1 - 1 / factor;
-                researchLabels[i].text = $"{ResearchNames[i]} · Lv.{researchLevels[i]} · {(i == 0 ? "+" : "−")}{percent:P0} · 영감 {Fmt(cost)}";
-                researchButtons[i].interactable = inspiration >= cost;
+                int level = researchLevels[i];
+                bool maxed = ResearchMaxed(i);
+                string effect;
+                if (i == CritChanceResearch)
+                    effect = maxed ? $"{CritChance:P0}" : $"{CritChance:P0} → {CritChanceAt(level + 1):P0}";
+                else if (i == CritMultiplierResearch)
+                    effect = $"×{CritMultiplier:0.#} → ×{CritMultiplierAt(level + 1):0.#}";
+                else
+                {
+                    double factor = 1 + level * researchBonus[i];
+                    effect = i == 0 ? $"+{factor - 1:P0}" : $"−{1 - 1 / factor:P0}";
+                }
+                string price = maxed ? "최대" : "영감 " + Fmt(cost);
+                researchLabels[i].text = $"{ResearchNames[i]} · Lv.{level} · {effect} · {price}";
+                researchButtons[i].interactable = !maxed && inspiration >= cost;
             }
 
             if (activeWindow == 2)
@@ -386,6 +457,7 @@ namespace PaintWorkshop
         void EraseProgress()
         {
             DebugCloseWindow();
+            ResetTutorial();
             Array.Clear(bestStars, 0, bestStars.Length);
             Array.Clear(soulLevels, 0, soulLevels.Length);
             Array.Clear(researchLevels, 0, researchLevels.Length);
@@ -401,6 +473,22 @@ namespace PaintWorkshop
             speedLabel.text = "속도 ×1";
             PlayerPrefs.DeleteKey(SaveKey);
             ResetRun();
+        }
+
+        Sprite RankEmblem(int level)
+        {
+            if (level >= RankNames.Length || rankEmblems == null) return null;
+            int tier = Array.FindLastIndex(TierStart, first => first <= level);
+            return tier < rankEmblems.Length ? rankEmblems[tier] : null;
+        }
+
+        bool SetRankEmblem(Image image, int level)
+        {
+            if (!image) return false;
+            var emblem = RankEmblem(level);
+            image.sprite = emblem;
+            image.enabled = emblem;
+            return emblem;
         }
     }
 }

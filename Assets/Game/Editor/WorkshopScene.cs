@@ -6,7 +6,7 @@ using static PaintWorkshop.EditorTools.SceneBuilder;
 
 namespace PaintWorkshop.EditorTools
 {
-    static class WorkshopScene
+    static partial class WorkshopScene
     {
         static readonly Color Navy = new Color(.08f, .12f, .24f, .99f);
         static readonly Color Card = new Color(.16f, .22f, .38f);
@@ -86,7 +86,8 @@ namespace PaintWorkshop.EditorTools
                 game.fieldRows?.Length == game.pictures.Length && game.galleryRows?.Length == game.pictures.Length &&
                 Array.TrueForAll(game.fieldRows, row => row != null && row.button && row.preview && row.name && row.state) &&
                 Array.TrueForAll(game.galleryRows, row => row != null && row.preview && row.name && row.state) &&
-                game.researchButtons?.Length == PaintGame.ResearchNames.Length && Array.TrueForAll(game.researchButtons, button => button) &&
+                game.researchButtons != null && game.researchButtons.Length >= PaintGame.BaseResearchCount &&
+                game.researchButtons[0] && game.researchButtons[1] && game.researchButtons[2] &&
                 game.missionTabs?.Length == 2 && Array.TrueForAll(game.missionTabs, button => button) &&
                 game.rankTabs?.Length == PaintGame.RankTiers.Length && Array.TrueForAll(game.rankTabs, button => button) &&
                 GoalsExist(game.missions, PaintGame.GoalNames.Length) && GoalsExist(game.achievements, PaintGame.GoalNames.Length) &&
@@ -204,7 +205,7 @@ namespace PaintWorkshop.EditorTools
             var research = game.tabRoots[2].transform;
             RefitButton(game.brushButton, research, 20, 10, 1040, 104);
             Price(game.brushButton, game.brushLabel);
-            game.researchButtons = new Button[PaintGame.ResearchNames.Length];
+            game.researchButtons = new Button[PaintGame.BaseResearchCount];
             game.researchLabels = new Text[game.researchButtons.Length];
             for (int i = 0; i < game.researchButtons.Length; i++)
                 game.researchButtons[i] = Action(research, "Research" + i, 20, 132 + 112 * i, 1040, 98,
@@ -844,13 +845,7 @@ namespace PaintWorkshop.EditorTools
 
         static void StyleCanvas(Transform canvas)
         {
-            foreach (var label in canvas.GetComponentsInChildren<Text>(true))
-            {
-                label.fontStyle = FontStyle.Bold;
-                var outline = Get<Outline>(label.gameObject);
-                outline.effectColor = Color.black;
-                outline.effectDistance = new Vector2(2, -2);
-            }
+            foreach (var label in canvas.GetComponentsInChildren<Text>(true)) StyleLabel(label);
             foreach (var image in canvas.GetComponentsInChildren<Image>(true))
             {
                 if (!image.sprite || image.type == Image.Type.Filled ||
@@ -866,6 +861,14 @@ namespace PaintWorkshop.EditorTools
                 Paint(shadow, new Color(.055f, .045f, .095f), null, false);
                 shadow.SetAsFirstSibling();
             }
+        }
+
+        static void StyleLabel(Text label)
+        {
+            label.fontStyle = FontStyle.Bold;
+            var outline = Get<Outline>(label.gameObject);
+            outline.effectColor = Color.black;
+            outline.effectDistance = new Vector2(2, -2);
         }
     }
 }

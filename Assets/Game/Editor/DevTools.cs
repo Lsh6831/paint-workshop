@@ -5,6 +5,7 @@ using System.IO;
 using System.Reflection;
 using UnityEditor;
 using UnityEngine;
+using UnityEngine.UI;
 
 namespace PaintWorkshop.EditorTools
 {
@@ -89,6 +90,42 @@ namespace PaintWorkshop.EditorTools
             return game;
         }
 
+        static string HierarchyPath(Transform item)
+        {
+            string path = item.name;
+            while (item.parent)
+            {
+                item = item.parent;
+                path = item.name + "/" + path;
+            }
+            return path;
+        }
+
+        static Button[] ActiveButtons() =>
+            UnityEngine.Object.FindObjectsByType<Button>(FindObjectsInactive.Exclude);
+
+        static void ClickButton(string path)
+        {
+            PlayGame();
+            path = path.Trim().TrimStart('/');
+            var matches = Array.FindAll(ActiveButtons(), button => HierarchyPath(button.transform) == path);
+            if (matches.Length != 1) throw new InvalidOperationException("활성 버튼 경로가 유일하지 않습니다: " + path);
+            var button = matches[0];
+            if (!button.isActiveAndEnabled || !button.IsInteractable())
+                throw new InvalidOperationException("사용할 수 없는 버튼입니다: " + path);
+            button.onClick.Invoke();
+        }
+
+        static void DumpUi()
+        {
+            PlayGame();
+            var lines = Array.ConvertAll(ActiveButtons(), button =>
+                HierarchyPath(button.transform) + "\tinteractable=" + (button.isActiveAndEnabled && button.IsInteractable()));
+            Array.Sort(lines, StringComparer.Ordinal);
+            Directory.CreateDirectory("Logs");
+            File.WriteAllLines("Logs/paint_ui_dump.txt", lines);
+        }
+
         static IEnumerator CaptureAfterFrame(string path)
         {
             yield return null;
@@ -110,7 +147,7 @@ namespace PaintWorkshop.EditorTools
 
         static void Poll()
         {
-            if (EditorApplication.isCompiling || EditorApplication.isUpdating ||
+            if (BuildTools.IsPending || EditorApplication.isCompiling || EditorApplication.isUpdating ||
                 EditorApplication.isPlaying != EditorApplication.isPlayingOrWillChangePlaymode || captureHost) return;
             if (File.Exists(RequestPath))
             {
@@ -129,6 +166,9 @@ namespace PaintWorkshop.EditorTools
             {
                 if (cmd == "play") { EditorApplication.isPlaying = true; waitUntil = EditorApplication.timeSinceStartup + 3; }
                 else if (cmd == "stop") EditorApplication.isPlaying = false;
+                else if (cmd == "build:apk") BuildTools.BuildApk();
+                else if (cmd == "dump:ui") DumpUi();
+                else if (cmd.StartsWith("click:", StringComparison.Ordinal)) ClickButton(cmd.Substring(6));
                 else if (cmd.StartsWith("wait:")) waitUntil = EditorApplication.timeSinceStartup + double.Parse(cmd.Substring(5));
                 else if (cmd.StartsWith("skill:")) UnityEngine.Object.FindAnyObjectByType<PaintGame>()?.SendMessage("UseSkill", int.Parse(cmd.Substring(6)));
                 else if (cmd.StartsWith("speed")) UnityEngine.Object.FindAnyObjectByType<PaintGame>()?.speedButton.onClick.Invoke();

@@ -17,6 +17,8 @@ namespace PaintWorkshop
         {
             public double money, earned, offlinePaint, inspiration, souls, lifetimeSouls;
             public int pic, best, brush, rank;
+            public int tutorialStep, tutorialBrushTiles;
+            public bool tutorialPictureComplete, tutorialBombUsed;
             public int[] own, lvl;
             public bool sound;
             public long savedAt, boosterStarted;
@@ -40,6 +42,10 @@ namespace PaintWorkshop
             pic = Mathf.Clamp(data.pic, 0, best);
             brush = data.brush; sound = data.sound;
             rank = Mathf.Clamp(data.rank, 0, RankNames.Length - 1);
+            tutorialStep = Mathf.Clamp(data.tutorialStep, 0, TutorialDone);
+            tutorialBrushTiles = Mathf.Clamp(data.tutorialBrushTiles, 0, 6);
+            tutorialPictureComplete = data.tutorialPictureComplete;
+            tutorialBombUsed = data.tutorialBombUsed;
             inspiration = data.inspiration; souls = data.souls; lifetimeSouls = data.lifetimeSouls;
             if (data.runStars != null) Array.Copy(data.runStars, runStars, Math.Min(data.runStars.Length, runStars.Length));
             var savedBest = data.bestStars ?? data.runStars;
@@ -112,6 +118,8 @@ namespace PaintWorkshop
                 researchLevels = researchLevels, missionProgress = missionProgress, lifetimeGoals = lifetimeGoals,
                 achievementTiers = achievementTiers, claimedStarGoals = claimedStarGoals, earnedStars = earnedStars,
                 completedMissions = completedMissions,
+                tutorialStep = tutorialStep, tutorialBrushTiles = tutorialBrushTiles,
+                tutorialPictureComplete = tutorialPictureComplete, tutorialBombUsed = tutorialBombUsed,
                 savedAt = DateTimeOffset.UtcNow.ToUnixTimeSeconds()
             };
             PlayerPrefs.SetString(SaveKey, JsonUtility.ToJson(data));

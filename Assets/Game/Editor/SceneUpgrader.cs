@@ -132,6 +132,8 @@ namespace PaintWorkshop.EditorTools
             }
             changed |= ProgressionScene.AddMissing(game, panel, hud, canvas);
             changed |= WorkshopScene.AddMissing(game, panel, hud, canvas);
+            changed |= WorkshopScene.RefreshSubmission(game, canvas, panel.GetComponent<Image>().sprite);
+            changed |= WorkshopScene.RefreshCombat(game, hud, canvas, panel.GetComponent<Image>().sprite);
             if (changed) EditorUtility.SetDirty(game);
             return changed;
         }

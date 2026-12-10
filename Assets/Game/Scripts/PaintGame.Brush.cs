@@ -119,7 +119,7 @@ namespace PaintWorkshop
                 if (!Undone(i) || now < brushHitAt[i]) continue;
                 brushHitAt[i] = now + brushRehitSeconds;
                 CountGoal(4);
-                Damage(i, BrushPow, dx == 0 && dy == 0 ? sample : CellCenter(i));
+                Damage(i, BrushPow, dx == 0 && dy == 0 ? sample : CellCenter(i), true);
                 hit = true;
             }
             return hit;
@@ -144,25 +144,19 @@ namespace PaintWorkshop
             if (Input.touchCount > 0)
             {
                 if (brushPointer == MousePointer) EndStroke();
-                bool found = false;
-                for (int i = 0; i < Input.touchCount; i++)
+                var touch = Input.GetTouch(0);
+                var events = EventSystem.current;
+                if ((events && events.IsPointerOverGameObject(touch.fingerId)) || OverUi(touch.position))
                 {
-                    var touch = Input.GetTouch(i);
-                    if (brushPointer == touch.fingerId)
-                    {
-                        found = true;
-                        if (touch.phase != TouchPhase.Canceled) AdvanceStroke(cam.ScreenToWorldPoint(touch.position));
-                        if (touch.phase == TouchPhase.Ended || touch.phase == TouchPhase.Canceled) EndStroke();
-                        break;
-                    }
-                    if (brushPointer == NoPointer && touch.phase == TouchPhase.Began && !OverUi(touch.position))
-                    {
-                        BeginStroke(touch.fingerId, cam.ScreenToWorldPoint(touch.position));
-                        found = true;
-                        break;
-                    }
+                    EndStroke();
+                    return;
                 }
-                if (!found) EndStroke();
+                if (brushPointer != touch.fingerId) EndStroke();
+                if (touch.phase == TouchPhase.Began)
+                    BeginStroke(touch.fingerId, cam.ScreenToWorldPoint(touch.position));
+                else if (brushPointer == touch.fingerId && touch.phase != TouchPhase.Canceled)
+                    AdvanceStroke(cam.ScreenToWorldPoint(touch.position));
+                if (touch.phase == TouchPhase.Ended || touch.phase == TouchPhase.Canceled) EndStroke();
                 return;
             }
 
